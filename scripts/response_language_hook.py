@@ -13,8 +13,8 @@ import sys
 _REPO_ROOT = str(pathlib.Path(__file__).resolve().parent.parent)
 sys.path.insert(0, _REPO_ROOT)
 
-from rig_workbench.console import harden_streams
-from rig_workbench.response_language import main
+from rig_workbench.console import harden_streams  # noqa: E402
+from rig_workbench.response_language import main  # noqa: E402
 
 if __name__ == "__main__":
     harden_streams()
