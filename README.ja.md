@@ -1404,7 +1404,7 @@ pack のバイトを著者に結びつけるものは、もう何もありませ
 - [`docs/packs.md`](./docs/packs.md) — packの作り方（`pack.yaml`/`compatibility.yaml`）とinit/validate/doctor/install/testコマンド
 - [`docs/pack-migration.md`](./docs/pack-migration.md) — 同梱packを独自リポジトリへ切り出し、named source 経由で installし直すまでの移行手順（送り手・受け手の両側）
 - [`docs/v3-architecture-design-brief.ja.md`](./docs/v3-architecture-design-brief.ja.md) — V3 アーキテクチャ設計ブリーフ。合意済みの内部再構成（能力レジストリ・ポート化・来歴の型付け）と移行順序
-- [`docs/frontier-engineering-design-brief.ja.md`](./docs/frontier-engineering-design-brief.ja.md) — フロンティアエンジニアリング設計ブリーフ（提案・未合意）。Kiro の 10 原則に合わせ、実行は T3 Code・Kiro に任せ、rig は作業中の検証・受け入れの判定・境界の層に絞る方針・比較試行・段取り
+- [`docs/frontier-engineering-design-brief.ja.md`](./docs/frontier-engineering-design-brief.ja.md) — フロンティアエンジニアリング設計ブリーフ（提案・未合意）。Kiro の 10 原則に合わせ、実行は T3 Code に任せ、rig は作業中の検証・受け入れの判定・境界の層に絞る方針・比較試行・段取り
 - [`docs/facet-order-measurement-plan.ja.md`](./docs/facet-order-measurement-plan.ja.md) — facet 配置順が効くのかを `/rig:drill` で測る計画。アーム・ベンチ既存の検出力法から導いたサンプルサイズ・事前宣言した帰無結果・実行を塞いでいるもの
 - [README.md](./README.md) — English version
 
