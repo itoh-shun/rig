@@ -66,7 +66,7 @@ from .injection import cmd_scan_injection
 from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
-from .reporting import (cmd_audit, cmd_board, cmd_gates, cmd_log, cmd_stats,
+from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_stats,
                         cmd_status)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
@@ -641,6 +641,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tighten", action="store_true",
                    help="with --ratchet: lower the ceiling to the measured value; never raises it")
     p.set_defaults(func=cmd_wakeups)
+
+    p = sub.add_parser("flow", help="where merged pull requests spend their lead time, and how "
+                       "often a person had to step in (frontier-engineering brief, stage 1)")
+    p.add_argument("--repo", metavar="OWNER/NAME", help="fetch merged pull requests through `gh api`")
+    p.add_argument("--from", dest="input", metavar="FILE",
+                   help="read rig.flow-input/v1 records instead of fetching (see --dump)")
+    p.add_argument("--since-days", type=int, default=14,
+                   help="with --repo: pull requests merged in the last N days (default 14)")
+    p.add_argument("--tags-from", metavar="PATH",
+                   help="with --repo: a local clone to date releases from (first tag containing "
+                        "the merge commit); without it the release-wait phase is not measured")
+    p.add_argument("--dump", metavar="FILE", help="with --repo: also write the fetched records")
+    p.add_argument("--agent-pattern",
+                   help="regex over a commit message marking it as an agent's (default: "
+                        "Co-Authored-By naming Claude/Codex/Copilot/Anthropic/OpenAI, or "
+                        "Claude-Session:); bot authors always count")
+    p.add_argument("--json", action="store_true", help="machine-readable output (rig.flow/v1)")
+    p.set_defaults(func=cmd_flow)
 
     p = sub.add_parser("audit", help="list the audit log of `accept --force` etc. (`.rig/audit.jsonl`)")
     p.add_argument("--limit", type=int, help="show only the latest N entries")

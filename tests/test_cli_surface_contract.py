@@ -60,7 +60,7 @@ WB_SUBCOMMANDS = frozenset({
     "accept", "anomaly-trigger", "assurance-derive", "assurance-target", "audit",
     "board", "budget-plan", "change-graph", "cockpit", "compose-options",
     "confidence", "context", "contract", "dev-loop", "diff", "digest", "discard",
-    "drill-corpus", "effectiveness", "expected-outcome", "gate", "gates", "gc",
+    "drill-corpus", "effectiveness", "expected-outcome", "flow", "gate", "gates", "gc",
     "import", "instincts", "intent", "intent-derive", "knowledge-candidate", "log",
     "new", "note", "provenance", "receipt", "record-commit", "record-outcome",
     "review", "route", "route-team", "scan-anchors", "scan-destructive",
