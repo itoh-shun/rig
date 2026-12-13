@@ -19,6 +19,9 @@
 
 rig 側の記述は、このリポジトリの README・recipe・pattern・`docs/` を読んで確かめた範囲に限る。
 
+10 原則そのもの（出典の要旨と rig の受け持ち）は [フロンティアエンジニアリングの 10 原則と rig](./frontier-engineering-principles.ja.md) に記録した。
+本ブリーフは、それを rig に落とし込む計画を受け持つ。
+
 ## 1. 固めたい狙い
 
 人・実行環境・rig の三者で仕事を分ける。
