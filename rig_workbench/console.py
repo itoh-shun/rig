@@ -90,11 +90,13 @@ Two application points, because they close different holes and neither closes bo
 
 The other 726 bare `print` sites, and `ConsolePresenter` with them, are covered by (1) and
 not by (2): in a rig process they degrade, in a library caller's process they still raise.
-The 17 `__main__` blocks *inside* the package are the other side of that line — measured
+The 18 `__main__` blocks *inside* the package are the other side of that line — measured
 still crashing under an ascii console (`python -m rig_workbench.govern.cli --help`,
 `python -m rig_workbench.orchestrate.cli`), invoked as a process by nothing in `commands/`,
 `skills/`, `packs/`, `agents/` or `hooks/` (0 references each), and reached in every path
-rig's own surface uses through the guarded `rig-wb`. What they are missing first is
+rig's own surface uses through the guarded `rig-wb`. The one rig does start as a process,
+`codex_broker` (from `orchestrate/isolate.py`'s teardown), writes nothing to either stream,
+so there is no output for the call to protect. What they are missing first is
 `exitcodes.guard` — their exit codes, not their encoding — and that is the change that
 should give them this one, rather than a fifteenth copy of the call.
 

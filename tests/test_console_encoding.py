@@ -437,7 +437,10 @@ def test_every_process_entry_under_scripts_hardens_its_streams() -> None:
     # 15 since #624 added scripts/release_notes.py — the notes release.yml publishes
     # moved out of a YAML `run:` block so a test could reach them.
     assert len(script_entries) == 15, script_entries
-    assert len(package_entries) == 17, package_entries
+    # 18 since #649 added rig_workbench/codex_broker.py — run as a process by
+    # orchestrate/isolate.py, but it writes nothing to a stream (stop_for_worktree
+    # never raises, main always exits 0), so it stays in the recorded gap.
+    assert len(package_entries) == 18, package_entries
 
 
 def test_a_child_process_is_told_what_encoding_the_pipe_is() -> None:
