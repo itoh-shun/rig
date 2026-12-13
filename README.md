@@ -1071,6 +1071,37 @@ Two tiers, moved one record at a time (#418): `--promote <id>` lifts an instinct
 
 Honest scope: automatic semantic contradiction *detection* isn't implemented — only the mechanical *resolution* once a contradiction is explicitly declared via `--supersedes`. Pattern extraction itself is left entirely to the model's judgment.
 
+### Enforcing the reply language (`RIG_RESPONSE_LANGUAGE`)
+
+A model told to answer in Japanese still slips back into English now and then — after a long
+run of English tool output, an English subagent report, or a compaction. A sentence in
+CLAUDE.md is a request: it loses recency and nothing checks that it held. rig enforces the
+language with a guide and a sensor.
+
+- **Guide**: the SessionStart and UserPromptSubmit hooks inject a one-line directive to reply
+  in the chosen language, keeping code, commands, identifiers, paths and quotations as they are.
+- **Sensor**: the Stop hook measures the prose of the reply about to end the turn, ignoring code
+  blocks, inline code, URLs and paths. If it is plainly in another language, the hook blocks the
+  stop once and asks for the same content rewritten. It honours `stop_hook_active`, so a reply is
+  sent back at most once. Only `ja` and `en` are measured; any other code gets the directive only.
+
+The setting is read in this order; with neither, nothing happens.
+
+1. The `RIG_RESPONSE_LANGUAGE` environment variable (a personal setting). Put it in the `env`
+   block of `~/.claude/settings.json` to apply it everywhere; `off` switches it off.
+2. `response_language` in the manifest (`.claude/rig.md`), read only from a consented manifest,
+   like every other manifest key.
+
+```json
+{ "env": { "RIG_RESPONSE_LANGUAGE": "ja" } }
+```
+
+Claude Code has its own response-language setting (`"language": "japanese"` in settings.json).
+Used together, Claude Code's setting picks the default language and rig's hooks restate it every
+turn and catch the replies that slip. The code is `rig_workbench/response_language.py` and
+`hooks/enforce-response-language.sh`; the threshold (at least 10 English words and fewer Japanese
+characters than English words) is pinned by `tests/test_response_language.py`.
+
 ### Project manifest & knowledge layer
 
 Drop `<repo>/.claude/rig.md` to set build/lint/test commands, branch & CI strategy, reviewer, production-impact patterns, default recipe, default reviewer personas, etc. — see [`skills/engine/manifests/_template.md`](./skills/engine/manifests/_template.md). The knowledge layer (`~/.claude/rig/knowledge/{methodology,ai-quirks}/`, `<repo>/.claude/rig/knowledge/domain/`) is injected into every run and accumulates learnings over time.
@@ -1385,6 +1416,7 @@ What is left, and it is worth naming exactly because it is less than what was th
 - [`docs/packs.md`](./docs/packs.md) — pack authoring (`pack.yaml` / `compatibility.yaml`) and the init / validate / doctor / install / test commands
 - [`docs/pack-migration.md`](./docs/pack-migration.md) — taking a pack out to its own repository and installing it back through a named source, from both sides
 - [`docs/v3-architecture-design-brief.ja.md`](./docs/v3-architecture-design-brief.ja.md) — the V3 architecture design brief: the agreed internal rearchitecture (capability registry, ports, provenance typing) and the order the migration runs in
+- [`docs/frontier-engineering-design-brief.ja.md`](./docs/frontier-engineering-design-brief.ja.md) — frontier engineering design brief (proposed, not yet agreed; Japanese). Aligns rig with Kiro's ten principles: T3 Code does the running, rig narrows to in-run verification, deciding acceptance and holding the boundaries; includes a comparison trial and the rollout order
 - [`docs/facet-order-measurement-plan.ja.md`](./docs/facet-order-measurement-plan.ja.md) — the plan for measuring whether the fixed facet placement order does anything: the `/rig:drill` arms, the sample size derived from the benchmark's own power method, the pre-declared null result, and what blocks a run
 - [README.ja.md](./README.ja.md) — Japanese version
 

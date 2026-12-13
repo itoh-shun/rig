@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -602,6 +602,21 @@ python3 scripts/workbench.py wakeups --transcripts PATH… [--since-days N] [--j
 - `--init`：ファイルが無いときだけ、判定できる標本の実測値で作る。既存ファイルは上書きしない。`--tighten`：既存の天井を実測値まで**下げる**だけで、上げない・作らない。
 - 天井はローカルファイルにすぎない。消して `--init` し直せば高い値で作り直せるので、改ざん防止ではなく「気づかない悪化」を止める仕組みとして扱う。
 - 見えるのは渡した transcript に記録された通知だけ。レポート自身がそう明記するので、その断り書きを削らない。
+
+## `/rig flow (--repo OWNER/NAME | --from FILE) [--json]`
+
+```
+python3 scripts/workbench.py flow --repo <owner/name> [--since-days N] [--tags-from <clone>] [--dump <file>] [--json]
+python3 scripts/workbench.py flow --from <file> [--json]
+```
+
+マージ済みの PR から、リードタイムの内訳と人の介入を数える。区間は着手待ち・実装・レビュー・
+マージ待ち・リリース待ちの 5 つ。どの実行環境が作った PR でも同じ物差しで測る。
+
+- `--repo` は `gh api` で読む（通信あり）。`--from` は `--dump` で保存した `rig.flow-input/v1` を読み、通信しない。
+- リリース待ちは `--tags-from` に手元のクローンを渡したときだけ測る。渡さなければ未計測と表示する。
+- 「署名のないコミット」は人のコミットの上限であり、人のコミット数として言い換えない。
+- 表示の末尾の「not measured yet」を削らない。未計測を 0 として伝えない。
 
 ## `/rig effectiveness --query <json> [--json]`
 

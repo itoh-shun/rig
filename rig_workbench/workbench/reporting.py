@@ -9,6 +9,9 @@ import re
 from collections import Counter
 
 from .. import jsonio
+from ..ports import Clock, FileStore, Presenter, ProcessRunner
+from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
+from . import flow_metrics
 from .progress import from_state as progress_from_state
 from .progress import next_action
 from .config import (ACTIVE_STATUSES, CHECK_ICON, GATE_PRESETS, NEXT_ACTIONS,
@@ -625,3 +628,43 @@ def cmd_stats(args: argparse.Namespace) -> None:
         for name, n in by_bypass.most_common():
             print(f"- {name}: {n}")
         print("(see `workbench.py audit` for details)")
+
+
+# ── wb flow (core in flow_metrics) ─────────────────────────────────────────────────────────────────────────────────
+
+def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
+             clock: Clock = SYSTEM_CLOCK) -> None:
+    """`wb flow`: lead-time breakdown and human interventions over merged pull requests."""
+    if bool(args.repo) == bool(args.input):
+        die("give exactly one of --repo owner/name (fetch through gh) or --from FILE")
+    if args.since_days < 1:
+        die("--since-days must be 1 or more")
+    pattern = args.agent_pattern or flow_metrics.DEFAULT_AGENT_PATTERN
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        die(f"--agent-pattern is not a valid regular expression: {exc}")
+    if args.input:
+        try:
+            data = json.loads(files.read_text(pathlib.Path(args.input)))
+        except (OSError, ValueError) as exc:
+            die(f"--from: cannot read {args.input}: {exc}")
+        prs = data.get("pull_requests") if isinstance(data, dict) else data
+        if not isinstance(prs, list):
+            die(f"--from: expected {flow_metrics.INPUT_SCHEMA} (an object with pull_requests, or a list)")
+        source = {"input": args.input}
+    else:
+        since = clock.now() - datetime.timedelta(days=args.since_days)
+        try:
+            prs = flow_metrics.fetch(args.repo, since=since, runner=runner,
+                        tags_from=pathlib.Path(args.tags_from) if args.tags_from else None)
+        except flow_metrics.FetchError as exc:
+            die(str(exc))
+        source = {"repo": args.repo, "since_days": args.since_days}
+        if args.dump:
+            files.write_text(pathlib.Path(args.dump), json.dumps(
+                {"schema": flow_metrics.INPUT_SCHEMA, "source": source, "pull_requests": prs},
+                ensure_ascii=False, indent=2) + "\n")
+    report = flow_metrics.build_report(prs, agent_pattern=pattern, source=source)
+    out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json else flow_metrics.render_human(report))

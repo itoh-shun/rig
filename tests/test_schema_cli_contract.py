@@ -657,6 +657,30 @@ def test_group2_wb_effectiveness_reads_the_query_id_and_answers_in_rig_workflow_
     assert payload["metrics"]["cost"]["status"] == "unobservable"
 
 
+def test_group2_wb_flow_reads_rig_flow_input_v1_and_answers_in_rig_flow_v1(
+        task, rig_cli_json, tmp_path):
+    """The input id is what `--dump` writes and `--from` reads, so a saved fetch can be
+    re-measured offline. `not_measured` is contract for the reason `effectiveness` keeps
+    `unobservable_patterns`: a phase nobody measured must not read as a zero."""
+    repo, _ = task
+    saved = write_json(tmp_path / "flow.json", {
+        "schema": "rig.flow-input/v1",
+        "pull_requests": [{
+            "number": 1, "created_at": "2026-12-02T02:00:00Z",
+            "merged_at": "2026-12-02T06:00:00Z",
+            "commits": [{"authored_at": "2026-12-02T00:00:00Z", "author_login": "a",
+                         "message": "fix\n\nClaude-Session: x", "parents": 1}],
+            "reviews": []}]})
+    payload = rig_cli_json("wb", "flow", "--from", saved, "--json", cwd=repo,
+                           expect_returncode=0)
+    assert_document(
+        payload, schema="rig.flow/v1",
+        required={"schema", "source", "overall", "bottleneck", "by_producer", "not_measured",
+                  "pull_requests"},
+        what="`wb flow --json`")
+    assert payload["by_producer"]["agent"]["pull_requests"] == 1
+
+
 def test_group2_wb_compose_options_emits_rig_compose_options_v1_with_all_five_axes(
         rig_git_repo, rig_cli_json):
     """The one group2 command that takes no authored document: the five choices are derived

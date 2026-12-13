@@ -759,6 +759,30 @@ WB_CAPABILITIES: tuple[Capability, ...] = (
             ExitCode(code=2, meaning="the query could not be read"),
         ),
     ),
+    Capability(
+        id="wb.flow",
+        parent="wb",
+        verb="flow",
+        intent="find out where merged pull requests spend their lead time and how often a person had to step in, whichever agent produced them",
+        preconditions=("gh-authenticated-or-saved-records",),
+        effect_line="`--repo` のときは `gh api` で GitHub からマージ済み PR を読みます。`--from` のときは保存済みの記録だけを読み、外へは出ません。`--dump` を付けたときだけ、取得した記録を指定のファイルへ書きます",
+        effect_class="writes-worktree",
+        network="sometimes",
+        flags=(
+            Flag(name="--repo", type="string", help="owner/name to fetch merged pull requests from through gh"),
+            Flag(name="--from", type="path", help="read saved rig.flow-input/v1 records instead of fetching"),
+            Flag(name="--since-days", type="int", help="with --repo: pull requests merged in the last N days (default 14)"),
+            Flag(name="--tags-from", type="path", help="with --repo: a local clone to date releases from"),
+            Flag(name="--dump", type="path", help="with --repo: also write the fetched records to this file"),
+            Flag(name="--agent-pattern", type="string", help="regex over a commit message marking it as an agent's"),
+            Flag(name="--json", type="bool", help="emit the report as JSON"),
+        ),
+        output_schema="rig.flow/v1",
+        exit_codes=(
+            ExitCode(code=0, meaning="the report was produced"),
+            ExitCode(code=2, meaning="the records could not be fetched or read, or a flag is invalid"),
+        ),
+    ),
 
     # ── the operational ones ─────────────────────────────────────────────────
     Capability(

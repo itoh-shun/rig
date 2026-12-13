@@ -435,8 +435,10 @@ def test_every_process_entry_under_scripts_hardens_its_streams() -> None:
         "harden_streams() should be named in rig_workbench/console.py instead of appearing "
         f"here: {hardened(package_entries)}")
     # 15 since #624 added scripts/release_notes.py — the notes release.yml publishes
-    # moved out of a YAML `run:` block so a test could reach them.
-    assert len(script_entries) == 15, script_entries
+    # moved out of a YAML `run:` block so a test could reach them. 16 since
+    # scripts/response_language_hook.py, the hook entry run by path so a project's own
+    # `rig_workbench/` can never be imported in its place.
+    assert len(script_entries) == 16, script_entries
     assert len(package_entries) == 17, package_entries
 
 

@@ -23,6 +23,7 @@ loud, not worth blocking on.
 """
 
 import pathlib
+import re
 from typing import Protocol, runtime_checkable
 
 from .config import ROOT
@@ -55,6 +56,26 @@ class AssetResolver(Protocol):
 # subkeys before the ordering check, so a partial override is still validated
 # against its real effective values.
 _SIZE_DEFAULTS = {"S_max": 100, "M_max": 200, "L_max": 400}
+
+
+#: `response_language` values. Mirrors `rig_workbench.response_language.is_valid_setting`,
+#: which this pillar may not import (tests/test_layering_contract.py); the two are held
+#: equal by tests/test_response_language.py over a shared table of values.
+_RESPONSE_LANGUAGE_OFF = {"", "off", "none", "auto", "false", "0"}
+_RESPONSE_LANGUAGE_ALIASES = {"jp", "japanese", "日本語", "english", "英語"}
+_RESPONSE_LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$")
+_RESPONSE_LANGUAGE_MAX_LEN = 35
+
+
+def is_valid_response_language(value: object) -> bool:
+    if value is False:  # YAML reads an unquoted `off` as False
+        return True
+    if not isinstance(value, str):
+        return False
+    key = value.strip().lower()
+    return (key in _RESPONSE_LANGUAGE_OFF or key in _RESPONSE_LANGUAGE_ALIASES
+            or (len(key) <= _RESPONSE_LANGUAGE_MAX_LEN
+                and bool(_RESPONSE_LANGUAGE_CODE.match(key))))
 
 
 def _bool_violation(value: object, key: str) -> str | None:
@@ -231,6 +252,15 @@ def check_manifest(manifest_path: pathlib.Path | None = None, *,
         if value not in ("low", "mid"):
             violations.append(
                 f"manifest: default_budget が不正値です（{value!r}）。有効値: low | mid"
+            )
+
+    if "response_language" in fm:
+        checked += 1
+        value = fm["response_language"]
+        if not is_valid_response_language(value):
+            violations.append(
+                f"manifest: response_language が不正値です（{value!r}）。"
+                "有効値: ja | en | off、または ISO 639 の言語コード（例 ko, zh-tw）"
             )
 
     if "default_orchestrate" in fm:

@@ -1096,6 +1096,36 @@ tierは2層で、移動は1件ずつ（#418）：`--promote <id>`はinstinctをp
 
 正直な検証範囲：意味的な矛盾の自動**検知**は未実装——`--supersedes`で明示宣言された矛盾の機械的な**解決**のみ。パターン抽出自体は完全にモデルの判断に委ねている。
 
+### 応答言語の強制（`RIG_RESPONSE_LANGUAGE`）
+
+「日本語で答えて」と書いておいても、英語のツール出力やサブエージェントの報告が続いた後や、
+文脈の圧縮の後に、応答が英語に戻ることがある。指示は文だけでは鮮度を失い、守られたかを
+誰も確かめないからだ。rig はこれを指示（ガイド）と検査（センサー）の組で強制する。
+
+- **指示**: SessionStart と UserPromptSubmit の hook が、指定した言語で応答するよう 1 行の
+  指示を毎回注入する。コード・コマンド・識別子・ファイルパス・引用は原文のまま残すよう添える。
+- **検査**: Stop の hook が、終わろうとしている応答の地の文を測る。コードブロック・インライン
+  コード・URL・パスは数えない。指定した言語で書かれていなければ終了を 1 回だけ止め、同じ内容を
+  書き直させる。`stop_hook_active` を見るので、差し戻しは 1 回までで無限ループにならない。
+  測るのは `ja` と `en` だけで、それ以外の言語コードは指示の注入だけを行う。
+
+設定は次の順に読む。どちらも無ければ何もしない。
+
+1. 環境変数 `RIG_RESPONSE_LANGUAGE`（個人の設定）。全プロジェクトで効かせるには
+   `~/.claude/settings.json` の `env` に書く。`off` で無効にできる。
+2. manifest（`.claude/rig.md`）の `response_language`。他の manifest キーと同じく、同意済みの
+   manifest からだけ読む。
+
+```json
+{ "env": { "RIG_RESPONSE_LANGUAGE": "ja" } }
+```
+
+Claude Code 自身にも応答言語の設定（settings.json の `"language": "japanese"`）がある。
+併用すると、Claude Code の設定が既定の言語を決め、rig の hook が毎回の再指示と検査で外れを止める。
+実装は `rig_workbench/response_language.py` と `hooks/enforce-response-language.sh`。
+判定の閾値（英単語 10 語以上かつ日本語の文字数が英単語数を下回る）は
+`tests/test_response_language.py` で固定している。
+
 ### manifest・知識層
 
 `<repo>/.claude/rig.md` を置くと build/lint/test コマンド・branch/CI 戦略・reviewer・本番影響検知パターン・既定 recipe・既定 reviewer persona 等を設定できる（`skills/engine/manifests/_template.md` 参照）。知識層（`~/.claude/rig/knowledge/{methodology,ai-quirks}/`、`<repo>/.claude/rig/knowledge/domain/`）は全 RUN に注入され、実行を重ねるごとに蓄積される。
@@ -1404,6 +1434,7 @@ pack のバイトを著者に結びつけるものは、もう何もありませ
 - [`docs/packs.md`](./docs/packs.md) — packの作り方（`pack.yaml`/`compatibility.yaml`）とinit/validate/doctor/install/testコマンド
 - [`docs/pack-migration.md`](./docs/pack-migration.md) — 同梱packを独自リポジトリへ切り出し、named source 経由で installし直すまでの移行手順（送り手・受け手の両側）
 - [`docs/v3-architecture-design-brief.ja.md`](./docs/v3-architecture-design-brief.ja.md) — V3 アーキテクチャ設計ブリーフ。合意済みの内部再構成（能力レジストリ・ポート化・来歴の型付け）と移行順序
+- [`docs/frontier-engineering-design-brief.ja.md`](./docs/frontier-engineering-design-brief.ja.md) — フロンティアエンジニアリング設計ブリーフ（提案・未合意）。Kiro の 10 原則に合わせ、実行は T3 Code に任せ、rig は作業中の検証・受け入れの判定・境界の層に絞る方針・比較試行・段取り
 - [`docs/facet-order-measurement-plan.ja.md`](./docs/facet-order-measurement-plan.ja.md) — facet 配置順が効くのかを `/rig:drill` で測る計画。アーム・ベンチ既存の検出力法から導いたサンプルサイズ・事前宣言した帰無結果・実行を塞いでいるもの
 - [README.md](./README.md) — English version
 
