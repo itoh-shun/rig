@@ -28,6 +28,13 @@ branch:
 # 汎用既定: human / none（Copilot 等のボットを使わず、人間レビュー or レビューなし）
 reviewer: ""        # 例: "github-copilot" / "team-lead" / "none"
 
+# ── 応答言語 ──────────────────────────────────────────────
+# 汎用既定: 未設定（強制しない）。ja | en | off、または ISO 639 の言語コード（例 ko）。
+# 設定すると、hooks が毎プロンプトに「この言語で応答する」指示を注入し、
+# ja / en なら別の言語で書かれた応答を Stop で 1 回だけ書き直させる。
+# 個人の環境変数 RIG_RESPONSE_LANGUAGE があればそちらが優先される（off で無効化）。
+response_language: ""   # 例: "ja"
+
 # ── 本番影響変更 検知パターン ─────────────────────────────
 # 汎用既定: security / auth / migration / DI / shared-interface を含むパス・キーワードを
 #           汎用ヒューリスティック（ファイル名・変更差分のパターンマッチ）で検出する

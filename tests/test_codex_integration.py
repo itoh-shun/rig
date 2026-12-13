@@ -27,6 +27,8 @@ def _clean_hook_env(**updates):
     env = os.environ.copy()
     env.pop("PLUGIN_ROOT", None)
     env.pop("CLAUDE_PLUGIN_ROOT", None)
+    # A developer who sets this for their own sessions must not turn these hooks on here.
+    env.pop("RIG_RESPONSE_LANGUAGE", None)
     env.update({key: str(value) for key, value in updates.items()})
     return env
 
@@ -162,8 +164,15 @@ def _exercise_every_shared_command(data, *, project, transcript, env):
         "prompt_reminder": _command_for(
             data, "UserPromptSubmit", "remind-rig-header.sh"
         ),
+        # Registered on SessionStart, UserPromptSubmit and Stop with one command string;
+        # silent here because the environment names no response language.
+        "response_language": _command_for(
+            data, "Stop", "enforce-response-language.sh"
+        ),
     }
-    assert len(_all_commands(data)) == len(commands)
+    # The response-language command is registered three times (one per event it serves);
+    # every other command is registered once.
+    assert len(_all_commands(data)) == len(commands) + 2
     assert set(_all_commands(data)) == set(commands.values())
 
     session_input = json.dumps(
@@ -184,6 +193,12 @@ def _exercise_every_shared_command(data, *, project, transcript, env):
             input_text=json.dumps({"transcript_path": str(transcript)}),
         ),
     }
+
+    language = _run_command(
+        commands["response_language"], cwd=project, env=env,
+        input_text=json.dumps({"hook_event_name": "UserPromptSubmit"}),
+    )
+    assert (language.returncode, language.stdout, language.stderr) == (0, "", "")
 
     _assert_context_output(
         results["instincts"], "SessionStart", "shared hook integration pattern"
