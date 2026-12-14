@@ -1,5 +1,44 @@
 # Changelog
 
+## [3.6.0] - 2026-12-14
+
+### Added
+
+- **`rig-wb wb flow`: where merged pull requests spend their lead time, and how often a
+  person stepped in (#651).** Reads merged pull requests through `gh api` (`--repo`), or
+  saved `rig.flow-input/v1` records (`--from`, written by `--dump`), and reports per
+  producer the median and p90 of five phases: waiting to start (linked issue → first
+  commit), implementation, review, merge wait and release wait (first tag containing the
+  merge commit, from a local clone given with `--tags-from`). Interventions are
+  changes-requested reviews and unsigned commits on agent-signed pull requests — an upper
+  bound on human commits, since an agent that does not sign lands there too. Merge commits
+  and commits carried in from another pull request are not counted. What a pull request
+  cannot show (time waiting on an agent inside a session, rig's contract verdicts) is
+  listed as not measured, never as zero. New schemas `rig.flow/v1` and
+  `rig.flow-input/v1`; routed through `/rig:go flow`.
+- **Enforcing the reply language (`RIG_RESPONSE_LANGUAGE`) (#651).** Set it to `ja`, `en`
+  or another language code (or `response_language` in a trusted `.claude/rig.md`) and the
+  hooks add a directive at session start and on every prompt. On Claude Code, a final
+  reply that drifted into another language is sent back once to be rewritten. Unset, the
+  hook exits in about 5 ms without starting Python. The hook runs `python3 -I` by path,
+  so a project's own `rig_workbench/` is never imported in its place, and it only reads
+  the manifest trust store, never records consent.
+- **Frontier-engineering documents (#651, #652).**
+  `docs/frontier-engineering-principles.ja.md` records Kiro's ten principles as rig's
+  premise: for each, a summary of the source, what rig takes on, and where it stands.
+  `docs/frontier-engineering-design-brief.ja.md` (proposed, not yet agreed) is the plan:
+  T3 Code runs the work, rig verifies, decides acceptance and holds the boundaries; it
+  sets the 100x target as accepted changes per human hour, with the baseline `wb flow`
+  measured.
+
+### Fixed
+
+- **master's validate job is green again (#653).** Since 3.5.0 it failed on one
+  assertion: the package holds 18 `__main__` blocks, not 17. The eighteenth is
+  `rig_workbench/codex_broker.py`, which `orchestrate --isolate` runs as `python -m`; it
+  writes nothing to either stream, so it needs no `harden_streams()`. The count and
+  `console.py`'s account of the gap now say so.
+
 ## [3.5.0] - 2026-11-02
 
 ### Added
