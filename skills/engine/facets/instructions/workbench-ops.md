@@ -358,6 +358,13 @@ acceptance-gateはmerge時点の**予測**にすぎない。以下の3コマン�
 
 「gateが通したものは本当に安全だったか」を継続的に較正する材料として使う。
 
+マージ後の観測（ブリーフ段 9）:
+
+- `record-outcome` は記録のたびに `observations.jsonl` へ追記し、履歴として残す。`outcome.json` は最新の 1 件である。
+- `--source person|ci|deploy-check|monitor` で、どこで観測したかを書く。`--url` で、観測した元へのリンクを残す。
+- `--commit <sha>` は、task id の代わりにコミットから task を引く。対象は `record-commit` で結び付けたコミットか、`import` した head である。マージ後のジョブは task id を知らないため、こちらを使う。
+- `--fixed-by <task_id>` は、直した task と双方向に結び付ける。修正の task の `task.json` には `fixes` が付く。修正もほかの変更と同じく `import` → `contract` を通す。
+
 ## `/rig confidence [<task_id>]`
 
 ```

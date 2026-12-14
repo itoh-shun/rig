@@ -4,6 +4,7 @@ Subprocess smoke tests against a throwaway git repo (workbench.py needs `repo_ro
 i.e. an actual git repository) — mirrors tests/test_cli_smoke.py's pattern for orchestrate.py.
 """
 
+import json
 import pathlib
 import subprocess
 import sys
@@ -111,3 +112,50 @@ def test_trace_commit_accepts_short_sha_prefix(git_repo, task_id, head_sha):
     r = run_cli(["trace-commit", head_sha[:10]], git_repo)
     assert r.returncode == 0
     assert task_id in r.stdout
+
+
+# ── stage 9: observations after the merge ─────────────────────────────────────
+
+def test_every_outcome_is_kept_with_where_it_was_observed(git_repo, task_id, head_sha):
+    run_cli(["record-commit", task_id], git_repo)
+    run_cli(["record-outcome", task_id, "--status", "ok", "--source", "ci",
+             "--url", "https://ci.example.invalid/1"], git_repo)
+    run_cli(["record-outcome", task_id, "--status", "incident", "--source", "monitor",
+             "--note", "error rate"], git_repo)
+    rows = (git_repo / ".rig" / "runs" / task_id / "observations.jsonl").read_text().splitlines()
+    assert len(rows) == 2
+    r = run_cli(["trace-commit", head_sha], git_repo)
+    assert "Observations after merge: 2" in r.stdout
+    assert "ok by ci" in r.stdout and "<https://ci.example.invalid/1>" in r.stdout
+    assert "incident by monitor — error rate" in r.stdout
+
+
+def test_a_job_after_the_merge_finds_the_task_by_its_commit(git_repo, task_id, head_sha):
+    run_cli(["record-commit", task_id], git_repo)
+    r = run_cli(["record-outcome", "--commit", head_sha[:10], "--status", "ok",
+                 "--source", "deploy-check"], git_repo)
+    assert r.returncode == 0 and task_id in r.stdout
+
+
+def test_an_unknown_commit_is_refused(git_repo, task_id):
+    r = run_cli(["record-outcome", "--commit", "deadbeef", "--status", "ok"], git_repo)
+    assert r.returncode != 0 and "No task is linked" in (r.stdout + r.stderr)
+
+
+def test_a_fix_is_linked_in_both_records(git_repo, task_id, head_sha):
+    fix = run_cli(["new", "fix it", "--type", "bugfix", "--no-worktree"], git_repo)
+    assert fix.returncode == 0
+    fix_id = next(p.name for p in (git_repo / ".rig" / "runs").iterdir() if p.name != task_id)
+    run_cli(["record-commit", task_id], git_repo)
+    r = run_cli(["record-outcome", task_id, "--status", "incident", "--fixed-by", fix_id],
+                git_repo)
+    assert r.returncode == 0 and f"fixed by {fix_id}" in r.stdout
+    fix_task = json.loads((git_repo / ".rig" / "runs" / fix_id / "task.json").read_text())
+    assert fix_task["fixes"] == [task_id]
+    assert f"(fixed by {fix_id})" in run_cli(["trace-commit", head_sha], git_repo).stdout
+
+
+def test_a_task_cannot_be_its_own_fix(git_repo, task_id):
+    r = run_cli(["record-outcome", task_id, "--status", "incident", "--fixed-by", task_id],
+                git_repo)
+    assert r.returncode != 0 and "separate change" in (r.stdout + r.stderr)

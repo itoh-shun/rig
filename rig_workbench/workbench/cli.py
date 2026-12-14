@@ -433,6 +433,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("task_id", nargs="?")
     p.add_argument("--status", required=True, choices=("ok", "incident"), help="what actually happened")
     p.add_argument("--note", help="free-text detail")
+    p.add_argument("--source", choices=("person", "ci", "deploy-check", "monitor"),
+                   default="person", help="where the outcome was observed (default: person)")
+    p.add_argument("--url", help="a link to what was observed (a CI run, a check, an alert)")
+    p.add_argument("--commit", metavar="SHA",
+                   help="find the task by its linked commit or imported head instead of its id "
+                        "(what a job after the merge knows)")
+    p.add_argument("--fixed-by", metavar="TASK_ID",
+                   help="the task that repairs this one, linked in both records")
     p.set_defaults(func=cmd_record_outcome)
 
     p = sub.add_parser("trace-commit", help="reverse-look-up a commit SHA to its task, gate prediction, and recorded outcome (#289, #300)")
