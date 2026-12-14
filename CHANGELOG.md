@@ -1,5 +1,50 @@
 # Changelog
 
+## [3.7.0] - 2026-12-14
+
+The frontier-engineering design brief is agreed, and stages 2–5 and 7–9 are in: rig is
+the layer that verifies, decides acceptance and holds the boundaries, while T3 Code (or any
+harness) runs the work. Stages 6 and 10 wait on a real comparison trial.
+
+### Added
+
+- **`rig-wb wb precheck`: the light gate an agent runs on unfinished work (#655).** No rig
+  task needed and nothing written: the gate's deterministic sensors (secrets, destructive
+  commands, injection markers) over what changed since the merge base, committed or not,
+  plus untracked files. Exit 1 on a fail. `docs/t3-code.ja.md` is the guide for running
+  rig beside T3 Code: precheck, steering, read-only `rig-mcp` registration for Claude and
+  Codex, import and contract, `wb flow`. New schema `rig.precheck/v1`.
+- **`contract` says which recipe acceptance lines this task's gate never judges (#656).**
+  `acceptance_coverage` lists each `acceptance[]` line bound to no criterion, or to one
+  this task type does not carry, with the reason. `readable: false` means the coverage is
+  unknown, never that every line was judged.
+- **Operations in three reversibility tiers (#657).** `rig-wb wb operation [<kind>]` answers
+  reversible / hard-to-reverse / irreversible from rig's defaults and the govern policy's
+  `operations`, which may only raise a tier; an unclassified operation is irreversible. The
+  classification is recorded in the audit log and enforces nothing yet. New schema
+  `rig.operation-classification/v1`.
+- **Judging a pull request in CI, and production credential references (#658).**
+  `judge/action.yml` runs precheck on a PR head, imports it and turns `contract` into an
+  exit code a required status check reads (0 / 1 / 2; `pending` passes until
+  `require_acceptable: true`). A policy's `production_credentials` (names and paths,
+  combined by union) makes precheck fail a change that names one or touches one; findings
+  carry the name or path, never a value.
+- **Contract tests a change may not weaken (#659).** A policy's `contract_tests` marks path
+  globs; precheck fails a change that deletes a marked file, removes more test/assert lines
+  than it adds there, or adds a skip marker.
+- **`rig-wb wb summary`: what a person reads beside the contract, by stage (#660).** `intro`
+  shows the whole diff and every reviewer's text; `mature` only four points — design,
+  impact, security boundaries, operations hard to undo — each with rig's evidence. The
+  policy's `summary_stage` sets the stage per path, and the stricter stage wins. New schema
+  `rig.human-summary/v1`.
+- **Observations after the merge (#661).** `record-outcome` appends every outcome to
+  `observations.jsonl` with `--source` (person, ci, deploy-check, monitor) and `--url`;
+  `--commit` finds the task by its linked commit or imported head; `--fixed-by` ties a
+  regression fix to the task it repairs in both records. `trace-commit` shows the history.
+
+Every new policy check says it did not look when the policy declares nothing, rather than
+reporting a pass.
+
 ## [3.6.0] - 2026-12-14
 
 ### Added
