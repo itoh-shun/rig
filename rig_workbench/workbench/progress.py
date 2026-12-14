@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 
 # The step statuses `workbench step --set` accepts, in the order they read as progress.
 DONE = ("passed", "skipped")
@@ -166,3 +167,51 @@ def next_action(task: dict, progress: Progress, gate: str) -> str:
         # and saying "実行中" next to "7/7" reads as a stuck run rather than a stage.
         return "… ゲート評価待ち"
     return "… rig 実行中"
+
+
+_ID_FORM = re.compile(r"^\s*([a-z][a-z0-9_]*)\s+—\s")  # same form validation/recipes.py reads
+UNOBSERVED = "unobserved"
+
+
+def recipe_acceptance_lines(recipe: str) -> list[dict] | None:
+    """Every `acceptance[]` line of a shipped recipe with the criterion it names, or None.
+
+    `bound` is the criterion the recipe says observes the line: its `acceptance_binding[]`
+    entry, else the id an id-form line (`name — text`) leads with, else None. `unobserved`
+    is read as None, because that is what it declares. None for the whole result means the
+    recipe could not be read — which a caller must not report as "every line is judged".
+    """
+    if not recipe:
+        return None
+    try:
+        from ..orchestrate.config import RECIPES
+        from ..orchestrate.recipes import load_steps, parse_frontmatter, resolve_extends
+
+        path = pathlib.Path(RECIPES) / f"{recipe}.md"
+        if not path.is_file():
+            return None
+        frontmatter = parse_frontmatter(path)
+        try:
+            frontmatter, _warnings = resolve_extends(frontmatter, path)
+        except Exception:
+            pass
+        steps = load_steps(frontmatter)
+    except Exception:
+        return None
+    lines: list[dict] = []
+    for step in steps:
+        entries = step.get("acceptance") or []
+        binding = step.get("acceptance_binding")
+        if not isinstance(entries, list):
+            continue
+        for index, entry in enumerate(entries):
+            text = str(entry)
+            bound = None
+            if isinstance(binding, list) and index < len(binding):
+                bound = binding[index] if binding[index] != UNOBSERVED else None
+            elif binding is None:
+                head = _ID_FORM.match(text)
+                bound = head.group(1) if head else None
+            lines.append({"step": step.get("id"), "line": text,
+                          "bound": bound if isinstance(bound, str) else None})
+    return lines

@@ -8,8 +8,8 @@ import warnings
 
 from rig_workbench.assurance.contract import (  # noqa: F401 (re-exported bridge)
     ACCEPTABLE, EXECUTION_ERROR, EXIT_CODE, NOT_ACCEPTABLE, PENDING,
-    SCHEMA, STATUS, _error, annotations, build, cmd_contract,
-    final_status_vocabulary, repo_root, resolve_task_id, run_dir,
+    SCHEMA, STATUS, _coverage_lines, _error, acceptance_coverage, annotations, build, cmd_contract,
+    final_status_vocabulary, recipe_acceptance_lines, repo_root, resolve_task_id, run_dir,
 )
 
 warnings.warn(
