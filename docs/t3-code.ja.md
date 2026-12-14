@@ -1,0 +1,114 @@
+# T3 Code で rig を使う
+
+T3 Code で Claude や Codex に実装を任せ、rig は検証と受け入れの判定を受け持つ。その組み方の手順を書く。
+方針は [フロンティアエンジニアリングの 10 原則と rig](./frontier-engineering-principles.ja.md) と、
+[設計ブリーフ](./frontier-engineering-design-brief.ja.md) の段 2 にある。
+
+流れは次の 4 段である。
+
+1. T3 Code のスレッドで、エージェントが作業ブランチに実装する。
+2. エージェントは渡す前に `rig-wb wb precheck` を自分で回し、fail を直す。
+3. PR が出たら、rig が `import` と `contract` で受け入れてよいかを判定する。
+4. 人は判定と論点を見てマージする。マージを自動に移すのは、実績を見てからにする（ブリーフ §9 の 3）。
+
+## 1. 用意するもの
+
+- `rig-wb` と `rig-mcp`。MCP を使う場合は extra を付けて入れる。
+  ```bash
+  pipx install 'rig-workbench[mcp]'
+  ```
+- 対象のリポジトリに `.rig/` があること。`.rig/` は、rig が最初の task を記録したとき
+  （たとえば最初の `rig-wb wb import`）に作られる。`rig-mcp` は `.rig/` が無いリポジトリでは起動しない。
+- T3 Code から Claude と Codex を使えること。どちらも、各自の今のログインをそのまま使う。
+
+## 2. 作業中に呼ぶ軽いゲート（`rig-wb wb precheck`）
+
+作業ブランチの中で、エージェントが自分で呼ぶ。rig の task は要らず、何も書き換えない。
+
+```bash
+rig-wb wb precheck              # origin/HEAD などとの merge-base 以降の変更を検査する
+rig-wb wb precheck --base main  # 比べる相手を明示する
+rig-wb wb precheck --json       # rig.precheck/v1
+```
+
+- 検査するのは、受け入れゲートと同じ決定的なセンサー 3 つ（秘密情報・破壊的なコマンド・注入の印）である。
+- 対象は、merge-base 以降に加わった行（コミット済みと未コミットの両方）と、未追跡のファイルである。
+- fail が 1 つでもあれば exit 1 になる。warn だけなら exit 0 で、一覧を表示する。
+- 通っても受け入れではない。レビュアー・recipe の検査・受け入れ基準はゲートが見て、判定は `contract` が出す。
+
+T3 Code が作る worktree でもそのまま動く。`rig-mcp` は起動時に 1 つのリポジトリへ固定されるので、
+worktree の中の作業を検査するのは、MCP ではなくこの CLI の役目とする。
+
+## 3. エージェントへの指示（ステアリング）
+
+リポジトリの `CLAUDE.md`（Claude 用）と `AGENTS.md`（Codex 用）に、同じ文を入れる。
+両方に同じ指示を置くと、どちらのエージェントでも振る舞いがそろう（原則 9）。
+
+```markdown
+## rig との約束
+
+- 作業を渡す前（PR を作る前・完了を宣言する前）に `rig-wb wb precheck` を実行する。
+  exit 1 なら、表示された fail を直してから渡す。warn は内容を確かめ、PR の本文に残す。
+- コミットには、作業したエージェントの署名を付ける
+  （`Co-Authored-By: Claude ...` か `Co-Authored-By: Codex ...`）。
+  署名の無いコミットは、人が直したコミットとして数えられる。
+- PR の本文には、対応する Issue を `Closes #<番号>` か `Refs #<番号>` で書く。
+- 本番の認証情報、デプロイ、マージには触れない。
+```
+
+コミットの署名と Issue の書き方は、`rig-wb wb flow` がリードタイムと介入を正しく数えるために要る。
+
+## 4. エージェントに rig の状態を見せる（`rig-mcp`）
+
+`rig-mcp` を登録すると、エージェントが rig の task の状態・差分・recipe の計画を読めるようになる。
+既定は読み取り専用で、書き込みの道具（`rig_run`・`rig_accept`・`rig_discard`）は出さない。
+エージェントに受け入れをさせないため、`--allow-write` は付けない（原則 8）。
+
+Claude（Claude Code）:
+
+```bash
+claude mcp add rig -- rig-mcp --repo /path/to/project --transport stdio
+```
+
+Codex（`~/.codex/config.toml`）:
+
+```toml
+[mcp_servers.rig]
+command = "rig-mcp"
+args = ["--repo", "/path/to/project", "--transport", "stdio"]
+```
+
+出す道具は `rig_status`・`rig_board`・`rig_diff`・`rig_plan` の 4 つである。詳しくは
+[remote-mcp.md](./remote-mcp.md) を参照する。
+
+## 5. PR を判定する（`import` と `contract`）
+
+PR のブランチを rig の task として取り込み、受け入れてよいかを判定する。
+
+```bash
+rig-wb wb import --head <PR のブランチ> --base master --type feature \
+  --producer t3code --producer-runtime claude --producer-url <PR の URL>
+rig-wb wb contract <task-id> --json
+```
+
+`contract` の `status` が `acceptable` のときだけ、人はマージを検討する。
+`not-acceptable` なら、理由をスレッドへ戻して直させる。読み方は [byo-orchestrator.md](./byo-orchestrator.md) にある。
+
+## 6. 測る（`rig-wb wb flow`）
+
+マージした PR から、リードタイムの内訳と人の介入を数える。
+
+```bash
+rig-wb wb flow --repo <owner/name> --since-days 14 --tags-from /path/to/project
+```
+
+着手待ち・実装・レビュー・マージ待ち・リリース待ちのどこで時間がかかっているかを見て、
+次にどこを速くするかを決める（ブリーフ §12）。
+
+## 測定の限界
+
+- この手順は、rig の CLI と `rig-mcp` を、このリポジトリのテストで確かめた範囲で書いた。
+  T3 Code の画面から実際にスレッドを走らせて、通しで確かめてはいない。
+- Claude Code と Codex への MCP の登録方法は、それぞれが公開する設定方法に従った。
+  書き方は版によって変わりうる。登録できないときは、各ツールの説明書を正とする。
+- `precheck` は、受け入れゲートの決定的なセンサーだけを掛ける。レビュアーの指摘や受け入れ基準の判定は含まない。

@@ -66,8 +66,8 @@ from .injection import cmd_scan_injection
 from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
-from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_stats,
-                        cmd_status)
+from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_precheck,
+                        cmd_stats, cmd_status)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
 from .stale_refs import cmd_stale_refs
@@ -641,6 +641,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tighten", action="store_true",
                    help="with --ratchet: lower the ceiling to the measured value; never raises it")
     p.set_defaults(func=cmd_wakeups)
+
+    p = sub.add_parser("precheck", help="run the gate's deterministic sensors (secrets, destructive "
+                       "commands, injection markers) over the current branch's unfinished work — "
+                       "no rig task needed, nothing written (frontier-engineering brief, stage 2)")
+    p.add_argument("--base", metavar="REF",
+                   help="compare against the merge base with REF (default: the first of "
+                        "origin/HEAD, origin/main, origin/master, main, master that exists)")
+    p.add_argument("--path", metavar="DIR", help="a directory inside the working tree (default: .)")
+    p.add_argument("--json", action="store_true", help="machine-readable output (rig.precheck/v1)")
+    p.set_defaults(func=cmd_precheck)
 
     p = sub.add_parser("flow", help="where merged pull requests spend their lead time, and how "
                        "often a person had to step in (frontier-engineering brief, stage 1)")

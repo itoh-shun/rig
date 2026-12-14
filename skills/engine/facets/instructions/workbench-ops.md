@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -617,6 +617,20 @@ python3 scripts/workbench.py flow --from <file> [--json]
 - リリース待ちは `--tags-from` に手元のクローンを渡したときだけ測る。渡さなければ未計測と表示する。
 - 「署名のないコミット」は人のコミットの上限であり、人のコミット数として言い換えない。
 - 表示の末尾の「not measured yet」を削らない。未計測を 0 として伝えない。
+
+## `/rig precheck [--base REF] [--json]`
+
+```
+python3 scripts/workbench.py precheck [--base <ref>] [--path <dir>] [--json]
+```
+
+作業中の変更に、受け入れゲートと同じ決定的なセンサーを掛ける。対象は、今の作業ツリーで
+base との merge-base 以降に加わった行と、未追跡のファイル。rig の task は要らない。
+
+- 秘密情報はすべて fail。破壊的なコマンドと注入の印は、紛れのないものが fail、文脈しだいのものが warn。
+- fail が 1 つでもあれば exit 1。warn だけなら exit 0 で、一覧は表示する。
+- 通っても受け入れではない。レビュアー・recipe の検査・受け入れ基準はゲートが見て、判定は `contract` が出す。
+- 何も書かない。`.rig/` が無いリポジトリや worktree でも動く。
 
 ## `/rig effectiveness --query <json> [--json]`
 

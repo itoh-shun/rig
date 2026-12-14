@@ -104,6 +104,7 @@ FROZEN_SCHEMA_IDS = {
     "rig.org-knowledge/v1",
     "rig.org/v2",
     "rig.policy/v2",
+    "rig.precheck/v1",
     "rig.production-anomaly-event/v1",
     "rig.production-anomaly-evidence/v1",
     "rig.production-anomaly-trigger-assessment/v1",
