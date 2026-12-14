@@ -102,6 +102,7 @@ FROZEN_SCHEMA_IDS = {
     "rig.mission-control/v1",
     "rig.mission-worker/v1",
     "rig.operation-classification/v1",
+    "rig.human-summary/v1",
     "rig.org-knowledge/v1",
     "rig.org/v2",
     "rig.policy/v2",

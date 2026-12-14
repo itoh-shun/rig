@@ -67,7 +67,7 @@ from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
 from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_operation,
-                        cmd_precheck, cmd_stats, cmd_status)
+                        cmd_precheck, cmd_stats, cmd_status, cmd_summary)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
 from .stale_refs import cmd_stale_refs
@@ -641,6 +641,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tighten", action="store_true",
                    help="with --ratchet: lower the ceiling to the measured value; never raises it")
     p.set_defaults(func=cmd_wakeups)
+
+    p = sub.add_parser("summary", help="what a person is shown beside the contract: the "
+                                       "whole diff and reviews (intro) or only the four points "
+                                       "a person judges (mature), as the policy's "
+                                       "summary_stage sets (brief stage 7)")
+    p.add_argument("task_id", nargs="?")
+    p.add_argument("--stage", choices=("intro", "mature"),
+                   help="override the stage the policy sets for this change")
+    p.add_argument("--json", action="store_true", help="emit rig.human-summary/v1 as JSON")
+    p.set_defaults(func=cmd_summary)
 
     p = sub.add_parser("operation", help="how hard an operation is to undo (reversible / "
                        "hard-to-reverse / irreversible), as rig's defaults and the govern policy "

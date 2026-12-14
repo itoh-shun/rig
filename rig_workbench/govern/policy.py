@@ -28,7 +28,7 @@ import re
 
 from ..ports import Env, FileStore
 from ..ports.local import LOCAL_FILES, OS_ENV
-from . import contract_tests, credentials, operations
+from . import contract_tests, credentials, operations, summary_stage
 from .identity import load_org_binding
 
 # ── permission vocabulary ────────────────────────────────────────────────────
@@ -69,7 +69,7 @@ _TOP_LEVEL_KEYS = (
     "require_criteria", "descriptions",
     "roles", "members", "sealed_roles", "delegatable_permissions",
     "approvals", "waivers", "audit", "operations", "production_credentials",
-    "contract_tests",
+    "contract_tests", "summary_stage",
 )
 
 # Keys that only make sense on the layer that opens the policy, never on a child.
@@ -277,6 +277,12 @@ def load_policy_document(path: pathlib.Path, *, files: FileStore = LOCAL_FILES) 
         except ValueError as e:
             raise PolicyError(str(e)) from None
 
+    if "summary_stage" in doc:
+        try:
+            summary_stage.validate(doc["summary_stage"], f"{rel}.summary_stage")
+        except ValueError as e:
+            raise PolicyError(str(e)) from None
+
     audit = _need_dict(doc.get("audit", {}), f"{rel}.audit")
     for key in audit:
         if key not in _AUDIT_KEYS:
@@ -328,6 +334,8 @@ class EffectivePolicy:
     production_credentials: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     # Which tests are contract tests a change may not weaken (stage 8). Union of layers.
     contract_tests: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    # Which stage of human summary each path gets (stage 7). `intro` only ever wins.
+    summary_stage: dict = dataclasses.field(default_factory=dict)
     # Which layer last set a given role / member assignment (for `govern policy explain`).
     role_origin: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -510,6 +518,16 @@ def _fold(eff: EffectivePolicy, doc: dict, path: pathlib.Path | None) -> None:
     if "contract_tests" in doc:
         eff.contract_tests = contract_tests.fold(
             eff.contract_tests, contract_tests.validate(doc["contract_tests"], f"{label}.contract_tests"))
+
+    # summary_stage: a layer may not relax an upstream `intro` to `mature`.
+    if "summary_stage" in doc:
+        try:
+            eff.summary_stage = summary_stage.fold(
+                eff.summary_stage,
+                summary_stage.validate(doc["summary_stage"], f"{label}.summary_stage"),
+                f"{label}.summary_stage")
+        except ValueError as e:
+            raise PolicyError(str(e)) from None
 
     audit = doc.get("audit", {})
     if audit.get("chain_required") is False and eff.audit_chain_required:

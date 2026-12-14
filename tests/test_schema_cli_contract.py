@@ -715,6 +715,21 @@ def test_group2_wb_operation_answers_in_rig_operation_classification_v1_and_enfo
     assert payload["tier"] == "hard-to-reverse" and payload["enforced"] is False
 
 
+def test_group1_wb_summary_answers_in_rig_human_summary_v1_at_both_stages(task, rig_cli_json):
+    """`stage` says which of the two summaries a person is reading, so it is contract; the
+    intro stage carries the diff and the reviews, the mature stage the four points."""
+    repo, task_id = task
+    intro = rig_cli_json("wb", "summary", task_id, "--json", cwd=repo)
+    assert_document(intro, schema="rig.human-summary/v1",
+                    required={"schema", "task_id", "stage", "contract", "changed_files",
+                              "diff", "reviews", "stage_source"},
+                    what="`wb summary --json`")
+    assert intro["stage"] == "intro" and intro["stage_source"] == "policy summary_stage"
+    mature = rig_cli_json("wb", "summary", task_id, "--stage", "mature", "--json", cwd=repo)
+    assert [p["topic"] for p in mature["points"]] == \
+        ["design", "impact", "security", "irreversible"]
+
+
 def test_group2_wb_compose_options_emits_rig_compose_options_v1_with_all_five_axes(
         rig_git_repo, rig_cli_json):
     """The one group2 command that takes no authored document: the five choices are derived

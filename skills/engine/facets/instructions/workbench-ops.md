@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig operation` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig operation` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -644,6 +644,19 @@ python3 scripts/workbench.py operation [<kind>] [--no-record] [--json]
 - 分類されていない操作は irreversible として扱う。
 - 操作名を渡すと、判定を `.rig/audit.jsonl` に記録する。`--no-record` なら記録しない。操作名を省くと、知っている操作を段ごとに一覧する。
 - `would_require` は、その段で将来求めるもの。今の段階では何も止めない（`enforced: false`）。
+
+## `/rig summary [task_id] [--stage intro|mature] [--json]`
+
+```
+python3 scripts/workbench.py summary [<task_id>] [--stage intro|mature] [--json]
+```
+
+`contract` の結果に、人向けの要約を添えて表示する（`rig.human-summary/v1`）。
+
+- 導入期（intro）は、差分の全文とレビュアーの指摘の全文を添える。
+- 成熟期（mature）は、設計・上流と下流への影響・セキュリティ境界・元に戻しにくい操作の 4 つの論点だけを添える。各論点には rig が持つ根拠と `needs_judgement` を付ける。`needs_judgement: false` は「rig が指す根拠が無い」という意味で、人が見なくてよいという意味ではない。
+- 段階は govern のポリシーの `summary_stage` で決まる。変更が触れるファイルのどれかが intro なら intro にする。`--stage` で上書きできる。
+- `contract` と同じく、受領記録を書き直す。
 
 ## `/rig effectiveness --query <json> [--json]`
 

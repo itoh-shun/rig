@@ -129,6 +129,23 @@ jobs:
 `contract` は `pending` を返す。この段階で止まるのは、決定的なセンサーの失敗と `not-acceptable` だけである。
 マージを人が決める段階（ブリーフ §9 の 3）では、これで足りる。
 
+### 人が読む要約（`rig-wb wb summary`）
+
+`contract` の答えに添えて、人が読む要約を出す。
+
+```bash
+rig-wb wb summary <task-id>                 # ポリシーの summary_stage が決めた段階で出す
+rig-wb wb summary <task-id> --stage mature  # 段階を上書きする
+```
+
+導入期（intro）は、差分の全文とレビュアーの指摘の全文を出す。成熟期（mature）は、設計・上流と下流への影響・
+セキュリティ境界・元に戻しにくい操作の 4 つの論点だけを、根拠と一緒に出す。モジュールを成熟期へ移すのは人で、
+判断の材料は `rig-wb wb flow` の介入の記録である。
+
+```json
+"summary_stage": {"default": "intro", "paths": {"docs/**": "mature"}}
+```
+
 ### 本番の認証情報を宣言する
 
 本番の認証情報の名前と、本番の設定を置くパスを、`govern` のポリシーに書く。
