@@ -28,6 +28,7 @@ import re
 
 from ..ports import Env, FileStore
 from ..ports.local import LOCAL_FILES, OS_ENV
+from . import operations
 from .identity import load_org_binding
 
 # ── permission vocabulary ────────────────────────────────────────────────────
@@ -67,7 +68,7 @@ _TOP_LEVEL_KEYS = (
     "schema", "id", "scope", "org", "team", "version", "description",
     "require_criteria", "descriptions",
     "roles", "members", "sealed_roles", "delegatable_permissions",
-    "approvals", "waivers", "audit",
+    "approvals", "waivers", "audit", "operations",
 )
 
 # Keys that only make sense on the layer that opens the policy, never on a child.
@@ -257,6 +258,12 @@ def load_policy_document(path: pathlib.Path, *, files: FileStore = LOCAL_FILES) 
 
     _validate_waiver_rule(doc.get("waivers", {}), f"{rel}.waivers")
 
+    if "operations" in doc:
+        try:
+            operations.validate(doc["operations"], f"{rel}.operations")
+        except ValueError as e:
+            raise PolicyError(str(e)) from None
+
     audit = _need_dict(doc.get("audit", {}), f"{rel}.audit")
     for key in audit:
         if key not in _AUDIT_KEYS:
@@ -299,6 +306,11 @@ class EffectivePolicy:
     approvals: dict[str, dict] = dataclasses.field(default_factory=dict)
     waivers: dict = dataclasses.field(default_factory=dict)
     audit_chain_required: bool = False
+    # How hard each operation is to undo, as the layers declare it (stage 4 of the
+    # frontier-engineering brief). Only what a layer said; rig's defaults live in
+    # `operations.DEFAULT_TIERS` and `operations.classify` falls back to them.
+    operations: dict[str, str] = dataclasses.field(default_factory=dict)
+    operation_origin: dict[str, str] = dataclasses.field(default_factory=dict)
     # Which layer last set a given role / member assignment (for `govern policy explain`).
     role_origin: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -460,6 +472,16 @@ def _fold(eff: EffectivePolicy, doc: dict, path: pathlib.Path | None) -> None:
             "non_waivable": sorted(set(current["non_waivable"]) | set(rule["non_waivable"])),
             "required_for_force": current["required_for_force"] or rule["required_for_force"],
         }
+
+    # operations: a tier only rises (towards irreversible), never falls.
+    if "operations" in doc:
+        try:
+            eff.operations = operations.fold(eff.operations, doc["operations"],
+                                             f"{label}.operations")
+        except ValueError as e:
+            raise PolicyError(str(e)) from None
+        for kind in doc["operations"]:
+            eff.operation_origin[kind] = label
 
     audit = doc.get("audit", {})
     if audit.get("chain_required") is False and eff.audit_chain_required:

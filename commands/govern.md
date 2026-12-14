@@ -71,6 +71,7 @@ The layers stack org → team → project, and **a lower layer can only tighten 
 | narrowing a role's permissions | adding a permission to a role, or creating a role with a permission the org never delegated |
 | adding to `non_waivable` | disabling `required_for_force` or `audit.chain_required` |
 | granting an unsealed role | adding yourself to `sealed_roles` |
+| moving an operation towards `irreversible` in `operations` | moving one towards `reversible`, including below rig's default |
 
 **A broken policy fails closed**: v1's `.rig/access.json` fell back to "unrestricted" when it was broken, which is the safe side for one person. The policy layer **stops accept** instead. An organisation's rules disappearing quietly over one misplaced comma is the one failure this layer does not permit.
 

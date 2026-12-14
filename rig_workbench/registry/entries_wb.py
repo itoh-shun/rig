@@ -804,6 +804,26 @@ WB_CAPABILITIES: tuple[Capability, ...] = (
             ExitCode(code=2, meaning="no working tree or no base to compare against"),
         ),
     ),
+    Capability(
+        id="wb.operation",
+        parent="wb",
+        verb="operation",
+        intent="find out how hard an operation is to undo here, and what will be asked before it runs, without being stopped yet",
+        preconditions=("policy-layers-resolvable",),
+        effect_line="操作が元に戻せるか（reversible / hard-to-reverse / irreversible）を、rig の既定と govern のポリシーから判定して表示します。操作名を渡したときは判定を `.rig/audit.jsonl` に記録します（`--no-record` で記録しません）。まだ何も止めません",
+        effect_class="writes-state",
+        network="never",
+        flags=(
+            Flag(name="kind", type="string", help="the operation to classify; omit to list them all"),
+            Flag(name="--no-record", type="bool", help="classify without writing to the audit log"),
+            Flag(name="--json", type="bool", help="emit the classification as JSON"),
+        ),
+        output_schema="rig.operation-classification/v1",
+        exit_codes=(
+            ExitCode(code=0, meaning="classified (nothing is enforced at this stage)"),
+            ExitCode(code=2, meaning="the operation name is malformed or the policy could not be read"),
+        ),
+    ),
 
     # ── the operational ones ─────────────────────────────────────────────────
     Capability(

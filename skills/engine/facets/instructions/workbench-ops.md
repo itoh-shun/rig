@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig operation` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -631,6 +631,19 @@ base との merge-base 以降に加わった行と、未追跡のファイル。
 - fail が 1 つでもあれば exit 1。warn だけなら exit 0 で、一覧は表示する。
 - 通っても受け入れではない。レビュアー・recipe の検査・受け入れ基準はゲートが見て、判定は `contract` が出す。
 - 何も書かない。`.rig/` が無いリポジトリや worktree でも動く。
+
+## `/rig operation [kind] [--no-record] [--json]`
+
+```
+python3 scripts/workbench.py operation [<kind>] [--no-record] [--json]
+```
+
+操作が元に戻せるかを 3 段で判定する。既定は rig が持ち、govern のポリシーの `operations` で段を上げられる。下げることはできない。
+
+- reversible（作業ブランチへの push など）、hard-to-reverse（既定ブランチへのマージなど）、irreversible（本番デプロイなど）。
+- 分類されていない操作は irreversible として扱う。
+- 操作名を渡すと、判定を `.rig/audit.jsonl` に記録する。`--no-record` なら記録しない。操作名を省くと、知っている操作を段ごとに一覧する。
+- `would_require` は、その段で将来求めるもの。今の段階では何も止めない（`enforced: false`）。
 
 ## `/rig effectiveness --query <json> [--json]`
 
