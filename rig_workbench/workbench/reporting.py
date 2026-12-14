@@ -9,6 +9,8 @@ import re
 from collections import Counter
 
 from .. import jsonio
+from ..govern import operations
+from ..govern.policy import EffectivePolicy, PolicyError, effective_policy
 from ..ports import Clock, FileStore, Presenter, ProcessRunner
 from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
 from . import flow_metrics, precheck
@@ -16,11 +18,11 @@ from .progress import from_state as progress_from_state
 from .progress import next_action
 from .config import (ACTIVE_STATUSES, CHECK_ICON, GATE_PRESETS, NEXT_ACTIONS,
                      STEP_ICON, TASK_TYPES)
-from .state import (_diff_lines, _load_audit, audit_event_weights, budget_status,
+from .state import (_diff_lines, _load_audit, audit_append, audit_event_weights, budget_status,
                     build_acceptance,
                     die, drift_lines, effective_base, gate_status, load_json,
                     load_project_gates, load_task,
-                    maybe_repo_root, repo_root, resolve_task_id, runs_dir)
+                    maybe_repo_root, now_iso, repo_root, resolve_task_id, runs_dir)
 
 
 def _print_steps(d: pathlib.Path) -> None:
@@ -686,3 +688,42 @@ def cmd_precheck(args: argparse.Namespace, out: Presenter = CONSOLE, *,
             else precheck.render_human(report, tree, ref, merge_base))
     if report["failed"]:
         raise SystemExit(1)
+
+
+# ── wb operation (the tiers live in govern.operations) ──────────────────────────────────
+
+def cmd_operation(args: argparse.Namespace, out: Presenter = CONSOLE) -> None:
+    """`wb operation`: how hard an operation is to undo, as the policy says — recorded, not enforced."""
+    root = maybe_repo_root()
+    try:
+        eff = effective_policy(root) if root else EffectivePolicy()
+    except PolicyError as exc:
+        die(f"the policy could not be read: {exc}")
+    if not args.kind:
+        kinds = sorted({*operations.DEFAULT_TIERS, *eff.operations})
+        rows = [operations.classify(k, eff.operations, eff.operation_origin) for k in kinds]
+        if args.json:
+            out.out(json.dumps({"schema": operations.SCHEMA, "operations": rows,
+                                "enforced": False}, ensure_ascii=False, indent=2))
+            return
+        out.out("## rig operation tiers (declared and recorded, not yet enforced)")
+        for tier in operations.TIERS:
+            out.out(f"- {tier}: " + ", ".join(r["operation"] for r in rows if r["tier"] == tier))
+        return
+    if not operations.KIND_RE.match(args.kind):
+        die(f"'{args.kind[:80]}' is not an operation slug (^[a-z][a-z0-9_]*$)")
+    result = operations.classify(args.kind, eff.operations, eff.operation_origin)
+    result["recorded"] = False
+    if root is not None and not args.no_record:
+        audit_append(root, {"ts": now_iso(), "action": "operation_classified",
+                            "operation": result["operation"], "tier": result["tier"],
+                            "source": result["source"], "enforced": False})
+        result["recorded"] = True
+    if args.json:
+        out.out(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    out.out(f"{result['operation']}: {result['tier']} ({result['source']})")
+    needs = "; ".join(result["would_require"]) or "nothing — the agent may go ahead"
+    out.out(f"  would require: {needs}")
+    out.out("  enforced: no — stage 4 records the classification only"
+            + (" (written to .rig/audit.jsonl)" if result["recorded"] else ""))

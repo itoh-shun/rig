@@ -700,6 +700,20 @@ def test_group2_wb_precheck_answers_in_rig_precheck_v1_with_no_rig_task(
     assert set(payload["sensors"]) == {"secrets", "destructive", "injection"}
 
 
+def test_group2_wb_operation_answers_in_rig_operation_classification_v1_and_enforces_nothing(
+        rig_git_repo, rig_cli_json):
+    """`enforced` is contract: stage 4 declares and records, and a caller must be able to
+    tell that apart from a stage that stops the operation."""
+    payload = rig_cli_json("wb", "operation", "merge_default_branch", "--no-record", "--json",
+                           cwd=rig_git_repo, expect_returncode=0)
+    assert_document(
+        payload, schema="rig.operation-classification/v1",
+        required={"schema", "operation", "tier", "source", "would_require", "enforced",
+                  "recorded"},
+        what="`wb operation --json`")
+    assert payload["tier"] == "hard-to-reverse" and payload["enforced"] is False
+
+
 def test_group2_wb_compose_options_emits_rig_compose_options_v1_with_all_five_axes(
         rig_git_repo, rig_cli_json):
     """The one group2 command that takes no authored document: the five choices are derived

@@ -66,8 +66,8 @@ from .injection import cmd_scan_injection
 from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
-from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_precheck,
-                        cmd_stats, cmd_status)
+from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_operation,
+                        cmd_precheck, cmd_stats, cmd_status)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
 from .stale_refs import cmd_stale_refs
@@ -641,6 +641,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tighten", action="store_true",
                    help="with --ratchet: lower the ceiling to the measured value; never raises it")
     p.set_defaults(func=cmd_wakeups)
+
+    p = sub.add_parser("operation", help="how hard an operation is to undo (reversible / "
+                       "hard-to-reverse / irreversible), as rig's defaults and the govern policy "
+                       "declare it; recorded to .rig/audit.jsonl, not enforced yet "
+                       "(frontier-engineering brief, stage 4)")
+    p.add_argument("kind", nargs="?", help="the operation, e.g. merge_default_branch "
+                   "(omit to list every known operation by tier)")
+    p.add_argument("--no-record", action="store_true",
+                   help="classify without writing to .rig/audit.jsonl")
+    p.add_argument("--json", action="store_true",
+                   help="machine-readable output (rig.operation-classification/v1)")
+    p.set_defaults(func=cmd_operation)
 
     p = sub.add_parser("precheck", help="run the gate's deterministic sensors (secrets, destructive "
                        "commands, injection markers) over the current branch's unfinished work — "
