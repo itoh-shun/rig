@@ -37,6 +37,7 @@ import pathlib
 import sys
 
 from . import assurance
+from ..workbench.progress import recipe_acceptance_lines
 from ..workbench.state import repo_root, resolve_task_id, run_dir
 
 SCHEMA = "rig.assurance-contract/v1"
@@ -78,6 +79,44 @@ def final_status_vocabulary() -> set[str]:
     what drifts, and the drift shows up as a status silently reported as `pending`.
     """
     return assurance.final_status_values()
+
+
+def acceptance_coverage(run: pathlib.Path) -> dict:
+    """Which of the recipe's acceptance lines a criterion on *this task's* gate judges.
+
+    A recipe line is judged only when it names a criterion and that criterion is on the
+    gate this task was given: the gate is built from the task type's presets and never
+    reads the recipe, so a line bound to a criterion another task type carries is judged by
+    nothing here. Those lines are listed, not counted away — a status of `acceptable` says
+    the gate cleared, and this says what the gate never looked at.
+    """
+    def read(name: str) -> dict:
+        try:
+            data = json.loads((run / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    recipe = str(read("task.json").get("recipe") or "")
+    on_gate = {str(c.get("name")) for c in read("acceptance.json").get("checks") or []
+               if isinstance(c, dict)}
+    lines = recipe_acceptance_lines(recipe)
+    if lines is None:
+        return {"recipe": recipe or None, "readable": False,
+                "reason": "the task's recipe could not be read, so which acceptance lines "
+                          "the gate judges is unknown — not that it judges all of them"}
+    unobserved = []
+    for item in lines:
+        bound = item["bound"]
+        if bound is None:
+            why = "the recipe binds no gate criterion to this line"
+        elif bound not in on_gate:
+            why = f"bound to `{bound}`, which is not on this task's gate"
+        else:
+            continue
+        unobserved.append({"step": item["step"], "line": item["line"], "reason": why})
+    return {"recipe": recipe, "readable": True, "lines": len(lines),
+            "observed": len(lines) - len(unobserved), "unobserved": unobserved}
 
 
 def build(root: pathlib.Path, task_id: str) -> dict:
@@ -132,6 +171,7 @@ def build(root: pathlib.Path, task_id: str) -> dict:
         "imported": bool(imported),
         "producer": (imported or {}).get("producer"),
         "gate_status": receipt["gates"].get("status") if receipt["gates"].get("observed") else None,
+        "acceptance_coverage": acceptance_coverage(run),
         "receipt": str(path.relative_to(root)),
     }
 
@@ -150,8 +190,26 @@ def _error(task_id: str | None, receipt: dict | None, reason: str) -> dict:
         "imported": None,
         "producer": None,
         "gate_status": None,
+        "acceptance_coverage": None,
         "receipt": None,
     }
+
+
+def _coverage_lines(coverage: dict | None) -> list[str]:
+    """The human rendering of `acceptance_coverage`: the lines a person still has to judge."""
+    if not coverage:
+        return []
+    if not coverage.get("readable"):
+        return [f"  acceptance coverage: unknown — {coverage['reason']}"]
+    missing = coverage["unobserved"]
+    if not missing:
+        return []
+    lines = [f"  acceptance lines no gate criterion judges: {len(missing)}/{coverage['lines']} "
+             f"(recipe {coverage['recipe']}) — a person judges these"]
+    lines += [f"    - [{item['step']}] {item['line'][:100]}" for item in missing[:10]]
+    if len(missing) > 10:
+        lines.append(f"    … {len(missing) - 10} more (see --json)")
+    return lines
 
 
 def cmd_contract(args: argparse.Namespace) -> None:
@@ -191,6 +249,9 @@ def cmd_contract(args: argparse.Namespace) -> None:
                   f"({'immutable' if result['verified_head_immutable'] else 'not immutable'})")
         if result["producer"]:
             print(f"  producer (declared): {result['producer']}")
+        tail = _coverage_lines(result.get("acceptance_coverage"))
         if result["receipt"]:
-            print(f"  receipt: {result['receipt']}")
+            tail.append(f"  receipt: {result['receipt']}")
+        if tail:
+            print("\n".join(tail))
     sys.exit(EXIT_CODE[result["status"]])

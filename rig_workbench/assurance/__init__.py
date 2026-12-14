@@ -25,7 +25,7 @@ naming the new module and that version. One rule decides what a shim lists, writ
 so it can be checked rather than eyeballed: every name the moved module exposes that is
 neither a dunder nor an imported module object. That is the whole of what an old path
 could ever hand back — privates and re-exported constants included — so "every historical
-import still resolves" is a claim about all 602 names rather than about the public ones.
+import still resolves" is a claim about all 605 names rather than about the public ones.
 `tests/test_assurance_shims.py` re-derives the rule against the live modules and fails if
 a shim drifts from it.
 

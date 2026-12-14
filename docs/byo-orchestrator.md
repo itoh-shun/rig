@@ -80,6 +80,8 @@ python3 scripts/workbench.py contract <task-id> --json
   "target_moved": {"applicable": true, "moved": false, "…": "…"},
   "producer": "some-orchestrator",
   "gate_status": "passed",
+  "acceptance_coverage": {"recipe": "feature", "readable": true, "lines": 12,
+                          "observed": 9, "unobserved": [{"step": "…", "line": "…", "reason": "…"}]},
   "receipt": ".rig/runs/rig-20260818-124741-byoo-demo/assurance.json"
 }
 ```
@@ -102,6 +104,13 @@ subcommand cannot tell a refusal from an outage. `contract` never calls `die`.
 A change a human accepted over a failed gate reports `not-acceptable`, with
 `final_status: "accepted-over-failed-gate"`. The change was applied; RIG did not vouch
 for it, and saying `acceptable` would record an assurance nobody gave.
+
+`acceptance_coverage` says what `acceptable` does not cover. The gate is built from the
+task type's presets and never reads the recipe, so each of the recipe's `acceptance[]`
+lines is judged only when it names a criterion that is on this task's gate. The lines that
+are not — bound to nothing, or to a criterion this task type does not carry — are listed
+with the reason, for a person to judge. `readable: false` means the recipe could not be
+read and the coverage is unknown; it never means every line was judged.
 
 ## Freshness
 

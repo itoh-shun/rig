@@ -266,9 +266,13 @@ def test_group1_wb_contract_emits_rig_assurance_contract_v1_the_machine_answer_a
         payload, schema="rig.assurance-contract/v1",
         required={"schema", "status", "task_id", "final_status", "reason", "verified_head",
                   "verified_head_immutable", "target_moved", "imported", "producer",
-                  "gate_status", "receipt"},
+                  "gate_status", "acceptance_coverage", "receipt"},
         what="`wb contract --json`")
     assert payload["task_id"] == task_id
+    # Which recipe lines this task's gate judges travels with the verdict, so an
+    # `acceptable` is never read as "every acceptance line was checked".
+    coverage = payload["acceptance_coverage"]
+    assert coverage["readable"] is False or {"lines", "observed", "unobserved"} <= set(coverage)
 
 
 def test_group1_wb_assurance_target_reads_and_emits_rig_assurance_target_v1_asked_beside_recorded(
