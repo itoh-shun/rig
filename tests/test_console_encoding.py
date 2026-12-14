@@ -439,7 +439,10 @@ def test_every_process_entry_under_scripts_hardens_its_streams() -> None:
     # scripts/response_language_hook.py, the hook entry run by path so a project's own
     # `rig_workbench/` can never be imported in its place.
     assert len(script_entries) == 16, script_entries
-    assert len(package_entries) == 17, package_entries
+    # 18 since rig_workbench/codex_broker.py (2026-11): orchestrate/isolate.py runs it as
+    # `python -m` through its ProcessRunner, but it writes nothing to either stream, so an
+    # ascii console has nothing to choke on. console.py says so beside the count.
+    assert len(package_entries) == 18, package_entries
 
 
 def test_a_child_process_is_told_what_encoding_the_pipe_is() -> None:
