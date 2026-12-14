@@ -65,7 +65,7 @@ WB_SUBCOMMANDS = frozenset({
     "new", "note", "operation", "precheck", "provenance", "receipt", "record-commit", "record-outcome",
     "review", "route", "route-team", "scan-anchors", "scan-destructive",
     "scan-injection", "scan-ja-prose", "scan-secrets", "stale-refs", "stats",
-    "status", "step", "stream-checks", "synthesise", "trace-commit",
+    "status", "step", "stream-checks", "summary", "synthesise", "trace-commit",
     "verify-provenance", "wakeups",
 })
 

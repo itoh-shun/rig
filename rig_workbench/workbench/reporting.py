@@ -13,7 +13,8 @@ from ..govern import operations
 from ..govern.policy import EffectivePolicy, PolicyError, effective_policy
 from ..ports import Clock, FileStore, Presenter, ProcessRunner
 from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
-from . import flow_metrics, precheck
+from . import flow_metrics, human_summary, precheck
+from .contract import build as contract_build
 from .progress import from_state as progress_from_state
 from .progress import next_action
 from .config import (ACTIVE_STATUSES, CHECK_ICON, GATE_PRESETS, NEXT_ACTIONS,
@@ -692,6 +693,53 @@ def cmd_precheck(args: argparse.Namespace, out: Presenter = CONSOLE, *,
             else precheck.render_human(report, tree, ref, merge_base))
     if report["failed"]:
         raise SystemExit(1)
+
+
+# ── wb summary (the stages live in govern.summary_stage) ─────────────────────────────────
+
+def _summary_inputs(root: pathlib.Path, task: dict, d: pathlib.Path,
+                    runner: ProcessRunner) -> tuple[str, list[dict], list[dict]]:
+    """(diff text, changed files, reviews with their bodies) for one task."""
+    base, _drift = effective_base(root, task)
+    tree = pathlib.Path(task["worktree_path"]) if task.get("worktree_path") else root
+    if not tree.is_dir():
+        tree = root
+
+    def git_out(*args: str) -> str:
+        proc = runner.run(["git", "-C", str(tree), *args], timeout=120)
+        return proc.stdout or "" if proc.returncode == 0 else ""
+
+    diff = git_out("diff", "--no-color", base) if base else ""
+    changes = human_summary.parse_name_status(
+        git_out("diff", "--name-status", "-M", base) if base else "")
+    reviews = []
+    for v in load_json(d / "review.json", {"verdicts": []}).get("verdicts", []):
+        body = d / "reviews" / f"{v['persona']}.md"
+        reviews.append({"persona": v["persona"], "verdict": v["verdict"],
+                        "body": body.read_text(encoding="utf-8") if body.is_file() else None})
+    return diff, changes, reviews
+
+
+def cmd_summary(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+                runner: ProcessRunner = SUBPROCESS) -> None:
+    """`wb summary`: what a person is shown beside the contract, at the stage the policy sets."""
+    root = repo_root()
+    task_id = resolve_task_id(root, args.task_id)
+    d, task = load_task(root, task_id)
+    try:
+        eff = effective_policy(root)
+    except PolicyError as exc:
+        die(f"the policy could not be read: {exc}")
+    diff, changes, reviews = _summary_inputs(root, task, d, runner)
+    stage = args.stage or human_summary.stage_for([c["path"] for c in changes],
+                                                  eff.summary_stage)
+    summary = human_summary.build(
+        contract_build(root, task_id), stage, changes, reviews,
+        load_json(d / "acceptance.json", {"checks": []}).get("checks", []), diff,
+        lambda kind: operations.classify(kind, eff.operations, eff.operation_origin))
+    summary["stage_source"] = "--stage" if args.stage else "policy summary_stage"
+    out.out(json.dumps(summary, ensure_ascii=False, indent=2) if args.json
+            else human_summary.render_human(summary))
 
 
 # ── wb operation (the tiers live in govern.operations) ──────────────────────────────────

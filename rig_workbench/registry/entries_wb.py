@@ -824,6 +824,26 @@ WB_CAPABILITIES: tuple[Capability, ...] = (
             ExitCode(code=2, meaning="the operation name is malformed or the policy could not be read"),
         ),
     ),
+    Capability(
+        id="wb.summary",
+        parent="wb",
+        verb="summary",
+        intent="see what a person should read beside rig's verdict: everything while the team is still learning the model, only the four points a person judges once it is not",
+        preconditions=("task-exists", "policy-layers-resolvable"),
+        effect_line="`contract` の結果に、人向けの要約を添えて表示します。導入期（intro）は差分の全文とレビュアーの指摘の全文を、成熟期（mature）は設計・影響・セキュリティ境界・元に戻しにくい操作の 4 つの論点だけを添えます。段階は govern のポリシーの `summary_stage` で決まり、`--stage` で上書きできます。`contract` と同じく受領記録を書き直します",
+        effect_class="writes-state",
+        network="never",
+        flags=(
+            Flag(name="task_id", type="string", help="the task to summarise; defaults to the current one"),
+            Flag(name="--stage", type="string", help="intro or mature, overriding the policy"),
+            Flag(name="--json", type="bool", help="emit rig.human-summary/v1 as JSON"),
+        ),
+        output_schema="rig.human-summary/v1",
+        exit_codes=(
+            ExitCode(code=0, meaning="the summary was shown"),
+            ExitCode(code=2, meaning="the task or the policy could not be read"),
+        ),
+    ),
 
     # ── the operational ones ─────────────────────────────────────────────────
     Capability(
