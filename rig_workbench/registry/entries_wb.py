@@ -783,6 +783,27 @@ WB_CAPABILITIES: tuple[Capability, ...] = (
             ExitCode(code=2, meaning="the records could not be fetched or read, or a flag is invalid"),
         ),
     ),
+    Capability(
+        id="wb.precheck",
+        parent="wb",
+        verb="precheck",
+        intent="find the cheap, deterministic failures in unfinished work while it can still be fixed, before handing it to the gate",
+        preconditions=("git-working-tree",),
+        effect_line="今の作業ツリーで base との merge-base 以降に加わった行と未追跡ファイルに、ゲートと同じ 3 つのセンサー（秘密情報・破壊的なコマンド・注入の印）を掛けます。rig の task は要らず、何も書き換えません",
+        effect_class="read-only",
+        network="never",
+        flags=(
+            Flag(name="--base", type="string", help="compare against the merge base with this ref"),
+            Flag(name="--path", type="path", help="a directory inside the working tree"),
+            Flag(name="--json", type="bool", help="emit the report as JSON"),
+        ),
+        output_schema="rig.precheck/v1",
+        exit_codes=(
+            ExitCode(code=0, meaning="no sensor failed (warnings may be listed)"),
+            ExitCode(code=1, meaning="at least one sensor failed"),
+            ExitCode(code=2, meaning="no working tree or no base to compare against"),
+        ),
+    ),
 
     # ── the operational ones ─────────────────────────────────────────────────
     Capability(

@@ -681,6 +681,21 @@ def test_group2_wb_flow_reads_rig_flow_input_v1_and_answers_in_rig_flow_v1(
     assert payload["by_producer"]["agent"]["pull_requests"] == 1
 
 
+def test_group2_wb_precheck_answers_in_rig_precheck_v1_with_no_rig_task(
+        rig_git_repo, rig_cli_json):
+    """No task is created and nothing is required under `.rig/`: the agent calling this is
+    working somewhere rig did not start. `not_checked` is contract — a passing precheck that
+    did not say the gate still decides would read as acceptance."""
+    payload = rig_cli_json("wb", "precheck", "--base", "HEAD", "--json", cwd=rig_git_repo,
+                           expect_returncode=0)
+    assert_document(
+        payload, schema="rig.precheck/v1",
+        required={"schema", "status", "failed", "sensors", "not_checked", "tree", "base",
+                  "merge_base"},
+        what="`wb precheck --json`")
+    assert set(payload["sensors"]) == {"secrets", "destructive", "injection"}
+
+
 def test_group2_wb_compose_options_emits_rig_compose_options_v1_with_all_five_axes(
         rig_git_repo, rig_cli_json):
     """The one group2 command that takes no authored document: the five choices are derived
