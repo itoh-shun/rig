@@ -1,0 +1,57 @@
+name: 'rig PR judge'
+description: >-
+  Judge a pull request with rig as a status check: the deterministic light gate
+  (wb precheck, including production credential references a govern policy declares),
+  then the PR head imported as a task and rig's contract read back. Produces nothing
+  and pushes nothing.
+author: 'sito-plugins'
+
+inputs:
+  head:
+    description: 'Commit to judge. Defaults to the pull request head SHA.'
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  base:
+    description: 'Ref for the base, resolvable in the checkout (needs fetch-depth: 0).'
+    required: false
+    default: origin/${{ github.base_ref }}
+  type:
+    description: 'task_type for the import (feature, bugfix, ...).'
+    required: false
+    default: 'feature'
+  producer:
+    description: 'Who produced the change, recorded as provenance (never part of the verdict).'
+    required: false
+    default: 'github-pr'
+  require_acceptable:
+    description: 'If "true", a pending contract fails the check. Leave "false" while a person still decides merges.'
+    required: false
+    default: 'false'
+
+outputs:
+  precheck:
+    description: 'pass, warn, fail, or error.'
+    value: ${{ steps.judge.outputs.precheck }}
+  contract:
+    description: 'acceptable, not-acceptable, pending, or execution-error.'
+    value: ${{ steps.judge.outputs.contract }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install rig
+      shell: bash
+      run: python3 -m pip install --quiet "${GITHUB_ACTION_PATH}/.."
+
+    - name: Judge the pull request
+      id: judge
+      shell: bash
+      env:
+        RIG_HEAD: ${{ inputs.head }}
+        RIG_BASE: ${{ inputs.base }}
+        RIG_TYPE: ${{ inputs.type }}
+        RIG_PRODUCER: ${{ inputs.producer }}
+        RIG_PRODUCER_URL: ${{ github.event.pull_request.html_url }}
+        RIG_REQUIRE_ACCEPTABLE: ${{ inputs.require_acceptable }}
+      run: |
+        "${GITHUB_ACTION_PATH}/../scripts/rig-pr-judge.sh"

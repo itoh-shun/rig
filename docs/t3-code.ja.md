@@ -31,7 +31,9 @@ rig-wb wb precheck --base main  # 比べる相手を明示する
 rig-wb wb precheck --json       # rig.precheck/v1
 ```
 
-- 検査するのは、受け入れゲートと同じ決定的なセンサー 3 つ（秘密情報・破壊的なコマンド・注入の印）である。
+- 検査するのは、受け入れゲートと同じ決定的なセンサー 3 つ（秘密情報・破壊的なコマンド・注入の印）と、
+  本番の認証情報の参照である。本番の認証情報の参照は、`govern` のポリシーが `production_credentials` を
+  宣言しているときだけ検査する。宣言が無ければ `skipped` と表示し、検査しなかったことを `not_checked` に書く。
 - 対象は、merge-base 以降に加わった行（コミット済みと未コミットの両方）と、未追跡のファイルである。
 - fail が 1 つでもあれば exit 1 になる。warn だけなら exit 0 で、一覧を表示する。
 - 通っても受け入れではない。レビュアー・recipe の検査・受け入れ基準はゲートが見て、判定は `contract` が出す。
@@ -93,6 +95,52 @@ rig-wb wb contract <task-id> --json
 
 `contract` の `status` が `acceptable` のときだけ、人はマージを検討する。
 `not-acceptable` なら、理由をスレッドへ戻して直させる。読み方は [byo-orchestrator.md](./byo-orchestrator.md) にある。
+
+### CI の必須チェックにする（`judge` アクション）
+
+同じ判定を PR ごとに CI で回すには、`judge` アクションを使う。PR の head に対して
+`precheck` を回し、head を task として取り込み、`contract` の答えを終了コードにする。何も push しない。
+
+```yaml
+name: rig judge
+on: pull_request
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: itoh-shun/rig/judge@v3
+        with:
+          type: feature
+          # require_acceptable: 'true'  # pending も落とす。人がマージを決める間は既定の false のままにする
+```
+
+| 終了コード | 意味 |
+|---|---|
+| 0 | `precheck` が fail ではなく、`contract` が `acceptable`。`require_acceptable` が false なら `pending` も 0 |
+| 1 | `precheck` が fail、`contract` が `not-acceptable`、または `require_acceptable` が true で `pending` |
+| 2 | rig が答えられなかった（`execution-error`、または取り込みの拒否） |
+
+このジョブを、リポジトリのブランチ保護で必須のステータスチェックにする。設定はリポジトリの管理者が行う。
+導入時は `require_acceptable` を false にしておく。CI で取り込んだ task のゲートはまだ誰も判定していないので、
+`contract` は `pending` を返す。この段階で止まるのは、決定的なセンサーの失敗と `not-acceptable` だけである。
+マージを人が決める段階（ブリーフ §9 の 3）では、これで足りる。
+
+### 本番の認証情報を宣言する
+
+本番の認証情報の名前と、本番の設定を置くパスを、`govern` のポリシーに書く。
+
+```json
+"production_credentials": {
+  "names": ["PROD_DATABASE_URL", "PAYMENTS_LIVE_KEY"],
+  "paths": ["config/production/**", "*.prod.env"]
+}
+```
+
+`names` は、加わった行の中で単語として一致するものを探す。`paths` は、変更したファイルのパスに glob で当てる。
+上位の層が宣言した名前やパスを、下位の層は消せない。見つけたときに表示するのは名前とパスだけで、値は表示しない。
 
 ## 6. 測る（`rig-wb wb flow`）
 
