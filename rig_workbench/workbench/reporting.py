@@ -686,7 +686,7 @@ def cmd_precheck(args: argparse.Namespace, out: Presenter = CONSOLE, *,
         eff = effective_policy(tree)
     except PolicyError as exc:
         die(f"the policy could not be read: {exc}")
-    report = precheck.run(tree, merge_base, eff.production_credentials)
+    report = precheck.run(tree, merge_base, eff.production_credentials, eff.contract_tests)
     report["tree"], report["base"], report["merge_base"] = str(tree), ref, merge_base
     out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json
             else precheck.render_human(report, tree, ref, merge_base))
