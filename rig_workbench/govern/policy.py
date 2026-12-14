@@ -28,7 +28,7 @@ import re
 
 from ..ports import Env, FileStore
 from ..ports.local import LOCAL_FILES, OS_ENV
-from . import operations
+from . import credentials, operations
 from .identity import load_org_binding
 
 # ── permission vocabulary ────────────────────────────────────────────────────
@@ -68,7 +68,7 @@ _TOP_LEVEL_KEYS = (
     "schema", "id", "scope", "org", "team", "version", "description",
     "require_criteria", "descriptions",
     "roles", "members", "sealed_roles", "delegatable_permissions",
-    "approvals", "waivers", "audit", "operations",
+    "approvals", "waivers", "audit", "operations", "production_credentials",
 )
 
 # Keys that only make sense on the layer that opens the policy, never on a child.
@@ -264,6 +264,12 @@ def load_policy_document(path: pathlib.Path, *, files: FileStore = LOCAL_FILES) 
         except ValueError as e:
             raise PolicyError(str(e)) from None
 
+    if "production_credentials" in doc:
+        try:
+            credentials.validate(doc["production_credentials"], f"{rel}.production_credentials")
+        except ValueError as e:
+            raise PolicyError(str(e)) from None
+
     audit = _need_dict(doc.get("audit", {}), f"{rel}.audit")
     for key in audit:
         if key not in _AUDIT_KEYS:
@@ -311,6 +317,8 @@ class EffectivePolicy:
     # `operations.DEFAULT_TIERS` and `operations.classify` falls back to them.
     operations: dict[str, str] = dataclasses.field(default_factory=dict)
     operation_origin: dict[str, str] = dataclasses.field(default_factory=dict)
+    # Names and paths that mean "production credentials" here (stage 5). Union of layers.
+    production_credentials: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     # Which layer last set a given role / member assignment (for `govern policy explain`).
     role_origin: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -482,6 +490,12 @@ def _fold(eff: EffectivePolicy, doc: dict, path: pathlib.Path | None) -> None:
             raise PolicyError(str(e)) from None
         for kind in doc["operations"]:
             eff.operation_origin[kind] = label
+
+    # production_credentials: layers add names and paths, never take one away.
+    if "production_credentials" in doc:
+        eff.production_credentials = credentials.fold(
+            eff.production_credentials,
+            credentials.validate(doc["production_credentials"], f"{label}.production_credentials"))
 
     audit = doc.get("audit", {})
     if audit.get("chain_required") is False and eff.audit_chain_required:

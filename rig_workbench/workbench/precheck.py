@@ -11,6 +11,10 @@ base branch — with no task, no `.rig/` and nothing written:
     secrets       every finding fails (scan-secrets)
     destructive   unambiguous destroyers fail, context-dependent ones warn (scan-destructive)
     injection     invisible unicode fails, suspicious phrases warn (scan-injection)
+    production-credentials
+                  a declared production credential named in an added line, or a changed
+                  file under a declared production path, fails (stage 5; only when the
+                  govern policy declares `production_credentials`)
 
 A clean precheck is not acceptance. The gate also runs the reviewers, the recipe's checks
 and the acceptance criteria, and only `contract` says whether a change is acceptable. What
@@ -24,10 +28,11 @@ import pathlib
 
 from ..ports import ProcessRunner
 from ..ports.local import SUBPROCESS
+from ..govern import credentials
 from . import destructive, injection, secrets
 
 SCHEMA = "rig.precheck/v1"
-SENSORS = ("secrets", "destructive", "injection")
+SENSORS = ("secrets", "destructive", "injection", "production-credentials")
 _DEFAULT_BASES = ("origin/HEAD", "origin/main", "origin/master", "main", "master")
 
 
@@ -62,12 +67,34 @@ def resolve(cwd: pathlib.Path, base: str | None,
     raise PrecheckError(f"no base to compare against (tried {tried}); pass --base <ref>")
 
 
-def run(tree: pathlib.Path, merge_base: str) -> dict:
-    """Each sensor's findings over the tree's changes since `merge_base`, graded."""
+def _credential_findings(tree: pathlib.Path, merge_base: str,
+                         decl: dict[str, list[str]]) -> list[dict]:
+    diff = secrets.worktree_diff_text(tree, merge_base)
+    added = list(secrets.iter_added_lines(diff))
+    untracked = secrets.untracked_files(tree)
+    for f, rel in untracked:
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        added += [(rel, i, line) for i, line in enumerate(text.splitlines(), 1)]
+    changed = {rel for rel, _, _ in added} | {rel for _, rel in untracked}
+    return [dict(f, grade="fail") for f in credentials.scan(added, changed, decl)]
+
+
+def run(tree: pathlib.Path, merge_base: str,
+        production_credentials: dict[str, list[str]] | None = None) -> dict:
+    """Each sensor's findings over the tree's changes since `merge_base`, graded.
+
+    `production_credentials` is the govern policy's declaration. Without one that sensor
+    is `skipped` — rig does not guess which secrets are production's — and says so."""
+    declared = credentials.declared(production_credentials)
     found = {
         "secrets": [dict(f, grade="fail") for f in secrets.scan_worktree_diff(tree, merge_base)],
         "destructive": destructive.scan_task_diff(tree, merge_base)[0],
         "injection": injection.scan_task_surfaces(tree, merge_base),
+        "production-credentials": (_credential_findings(tree, merge_base, production_credentials)
+                                   if declared else []),
     }
     lines = {
         "secrets": [f"{f['path']}:{f['line']} [{f['kind']}/fail] {f['masked_excerpt']}"
@@ -75,12 +102,20 @@ def run(tree: pathlib.Path, merge_base: str) -> dict:
         "destructive": destructive.format_findings(found["destructive"]),
         "injection": [f"{f['path']}:{f['line']} [{f['kind']}/{f['grade']}] {f['excerpt']}"
                       for f in found["injection"]],
+        "production-credentials": [
+            f"{f['path']}{'' if f['line'] is None else ':' + str(f['line'])} "
+            f"[{f['kind']}/fail] {f['match']}" for f in found["production-credentials"]],
     }
     sensors = {}
     for name in SENSORS:
         grades = [f.get("grade") for f in found[name]]
         status = "fail" if "fail" in grades else ("warn" if grades else "pass")
         sensors[name] = {"status": status, "findings": lines[name]}
+    not_checked = ["reviewers, recipe checks and acceptance criteria (the gate; see `contract`)"]
+    if not declared:
+        sensors["production-credentials"]["status"] = "skipped"
+        not_checked.append("production credential references (the govern policy declares no "
+                           "`production_credentials`)")
     failed = [n for n in SENSORS if sensors[n]["status"] == "fail"]
     return {
         "schema": SCHEMA,
@@ -88,9 +123,7 @@ def run(tree: pathlib.Path, merge_base: str) -> dict:
             sensors[n]["status"] == "warn" for n in SENSORS) else "pass"),
         "failed": failed,
         "sensors": sensors,
-        "not_checked": [
-            "reviewers, recipe checks and acceptance criteria (the gate; see `contract`)",
-        ],
+        "not_checked": not_checked,
     }
 
 

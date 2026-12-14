@@ -697,7 +697,8 @@ def test_group2_wb_precheck_answers_in_rig_precheck_v1_with_no_rig_task(
         required={"schema", "status", "failed", "sensors", "not_checked", "tree", "base",
                   "merge_base"},
         what="`wb precheck --json`")
-    assert set(payload["sensors"]) == {"secrets", "destructive", "injection"}
+    assert set(payload["sensors"]) == {"secrets", "destructive", "injection",
+                                       "production-credentials"}
 
 
 def test_group2_wb_operation_answers_in_rig_operation_classification_v1_and_enforces_nothing(
