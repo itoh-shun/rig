@@ -146,6 +146,20 @@ rig-wb wb summary <task-id> --stage mature  # 段階を上書きする
 "summary_stage": {"default": "intro", "paths": {"docs/**": "mature"}}
 ```
 
+### マージ後に観測したことを記録する
+
+マージ後の CI・デプロイ後の検査・監視で分かったことを、元の変更の task に積む。
+マージ後のジョブは task id を知らないので、コミットから引く。
+
+```bash
+rig-wb wb record-outcome --commit <sha> --status ok --source ci --url <CI の実行の URL>
+rig-wb wb record-outcome --commit <sha> --status incident --source monitor --note "エラー率の上昇"
+rig-wb wb record-outcome <task-id> --status incident --fixed-by <修正の task-id>
+rig-wb wb trace-commit <sha>   # 観測の履歴と、修正の結び付きを表示する
+```
+
+リグレッションの修正も、ほかの変更と同じく `import` → `contract` を通す。自動の修正でもゲートは省かない。
+
 ### 本番の認証情報を宣言する
 
 本番の認証情報の名前と、本番の設定を置くパスを、`govern` のポリシーに書く。
