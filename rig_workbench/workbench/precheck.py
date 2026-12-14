@@ -15,6 +15,9 @@ base branch — with no task, no `.rig/` and nothing written:
                   a declared production credential named in an added line, or a changed
                   file under a declared production path, fails (stage 5; only when the
                   govern policy declares `production_credentials`)
+    contract-tests
+                  a marked contract test file deleted, weakened (fewer test/assert lines)
+                  or skipped fails (stage 8; only when the policy declares `contract_tests`)
 
 A clean precheck is not acceptance. The gate also runs the reviewers, the recipe's checks
 and the acceptance criteria, and only `contract` says whether a change is acceptable. What
@@ -28,11 +31,11 @@ import pathlib
 
 from ..ports import ProcessRunner
 from ..ports.local import SUBPROCESS
-from ..govern import credentials
+from ..govern import contract_tests, credentials
 from . import destructive, injection, secrets
 
 SCHEMA = "rig.precheck/v1"
-SENSORS = ("secrets", "destructive", "injection", "production-credentials")
+SENSORS = ("secrets", "destructive", "injection", "production-credentials", "contract-tests")
 _DEFAULT_BASES = ("origin/HEAD", "origin/main", "origin/master", "main", "master")
 
 
@@ -83,18 +86,23 @@ def _credential_findings(tree: pathlib.Path, merge_base: str,
 
 
 def run(tree: pathlib.Path, merge_base: str,
-        production_credentials: dict[str, list[str]] | None = None) -> dict:
+        production_credentials: dict[str, list[str]] | None = None,
+        contract_test_paths: dict[str, list[str]] | None = None) -> dict:
     """Each sensor's findings over the tree's changes since `merge_base`, graded.
 
     `production_credentials` is the govern policy's declaration. Without one that sensor
     is `skipped` — rig does not guess which secrets are production's — and says so."""
     declared = credentials.declared(production_credentials)
+    contracts = contract_tests.declared(contract_test_paths)
     found = {
         "secrets": [dict(f, grade="fail") for f in secrets.scan_worktree_diff(tree, merge_base)],
         "destructive": destructive.scan_task_diff(tree, merge_base)[0],
         "injection": injection.scan_task_surfaces(tree, merge_base),
         "production-credentials": (_credential_findings(tree, merge_base, production_credentials)
                                    if declared else []),
+        "contract-tests": ([dict(f, grade="fail") for f in contract_tests.scan(
+            secrets.worktree_diff_text(tree, merge_base), contract_test_paths)]
+                           if contracts else []),
     }
     lines = {
         "secrets": [f"{f['path']}:{f['line']} [{f['kind']}/fail] {f['masked_excerpt']}"
@@ -105,6 +113,9 @@ def run(tree: pathlib.Path, merge_base: str,
         "production-credentials": [
             f"{f['path']}{'' if f['line'] is None else ':' + str(f['line'])} "
             f"[{f['kind']}/fail] {f['match']}" for f in found["production-credentials"]],
+        "contract-tests": [
+            f"{f['path']}{'' if f['line'] is None else ':' + str(f['line'])} "
+            f"[{f['kind']}/fail] {f['detail']}" for f in found["contract-tests"]],
     }
     sensors = {}
     for name in SENSORS:
@@ -116,6 +127,9 @@ def run(tree: pathlib.Path, merge_base: str,
         sensors["production-credentials"]["status"] = "skipped"
         not_checked.append("production credential references (the govern policy declares no "
                            "`production_credentials`)")
+    if not contracts:
+        sensors["contract-tests"]["status"] = "skipped"
+        not_checked.append("contract tests (the govern policy declares no `contract_tests`)")
     failed = [n for n in SENSORS if sensors[n]["status"] == "fail"]
     return {
         "schema": SCHEMA,

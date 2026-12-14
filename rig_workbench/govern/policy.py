@@ -28,7 +28,7 @@ import re
 
 from ..ports import Env, FileStore
 from ..ports.local import LOCAL_FILES, OS_ENV
-from . import credentials, operations
+from . import contract_tests, credentials, operations
 from .identity import load_org_binding
 
 # ── permission vocabulary ────────────────────────────────────────────────────
@@ -69,6 +69,7 @@ _TOP_LEVEL_KEYS = (
     "require_criteria", "descriptions",
     "roles", "members", "sealed_roles", "delegatable_permissions",
     "approvals", "waivers", "audit", "operations", "production_credentials",
+    "contract_tests",
 )
 
 # Keys that only make sense on the layer that opens the policy, never on a child.
@@ -270,6 +271,12 @@ def load_policy_document(path: pathlib.Path, *, files: FileStore = LOCAL_FILES) 
         except ValueError as e:
             raise PolicyError(str(e)) from None
 
+    if "contract_tests" in doc:
+        try:
+            contract_tests.validate(doc["contract_tests"], f"{rel}.contract_tests")
+        except ValueError as e:
+            raise PolicyError(str(e)) from None
+
     audit = _need_dict(doc.get("audit", {}), f"{rel}.audit")
     for key in audit:
         if key not in _AUDIT_KEYS:
@@ -319,6 +326,8 @@ class EffectivePolicy:
     operation_origin: dict[str, str] = dataclasses.field(default_factory=dict)
     # Names and paths that mean "production credentials" here (stage 5). Union of layers.
     production_credentials: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    # Which tests are contract tests a change may not weaken (stage 8). Union of layers.
+    contract_tests: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     # Which layer last set a given role / member assignment (for `govern policy explain`).
     role_origin: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -496,6 +505,11 @@ def _fold(eff: EffectivePolicy, doc: dict, path: pathlib.Path | None) -> None:
         eff.production_credentials = credentials.fold(
             eff.production_credentials,
             credentials.validate(doc["production_credentials"], f"{label}.production_credentials"))
+
+    # contract_tests: layers mark more tests, never unmark one.
+    if "contract_tests" in doc:
+        eff.contract_tests = contract_tests.fold(
+            eff.contract_tests, contract_tests.validate(doc["contract_tests"], f"{label}.contract_tests"))
 
     audit = doc.get("audit", {})
     if audit.get("chain_required") is False and eff.audit_chain_required:
