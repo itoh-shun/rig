@@ -1,0 +1,32 @@
+# rig judges its own pull requests with the judge action (frontier-engineering brief, stage 5).
+#
+# The check fails on a deterministic sensor failure (secrets, destructive commands,
+# injection markers) or a `not-acceptable` contract. `pending` passes: a person still
+# decides the merge (brief §9-3), so `require_acceptable` stays false until that changes.
+name: judge
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure git for the import
+        run: |
+          git config --global user.email "rig-judge@users.noreply.github.com"
+          git config --global user.name "rig judge"
+      - uses: ./judge
+        with:
+          type: feature
+          producer: github-pr
