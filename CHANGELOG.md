@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
+  you*.** When one session orchestrates parallel runs, a question a worker needs a person
+  for no longer comes back as a line in that session's transcript, where progress reports
+  bury it and compaction loses it. The worker records it in `.rig/decisions.jsonl` with
+  options and a recommendation, and names the queue items that wait on it. Only a
+  `reversible` choice proceeds on the recommendation, and it stays in the inbox for review;
+  every other class (`direction`, `irreversible`, `policy_reserved`, `unclassified`) holds
+  only the items it names. `queue go` reports those as `[WAIT]`, not as failures, and runs
+  the rest in parallel. Answers are given with `wb decision answer` or from Mission Control,
+  one at a time or as a batch of recommendations, and are also written to
+  `.rig/audit.jsonl`. An answer releases the held item at once, and Mission Control restarts
+  its worker. The resumed run is told every decision already made for it. The first answer
+  in the ledger stands; a later one is refused, not applied over it. New schemas
+  `rig.decision-request/v1` and `rig.decision-inbox/v1`.
+
 ## [3.7.0] - 2026-12-14
 
 The frontier-engineering design brief is agreed, and stages 2–5 and 7–9 are in: rig is

@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig operation` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig operation` / `/rig decision` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -651,6 +651,30 @@ python3 scripts/workbench.py operation [<kind>] [--no-record] [--json]
 - 分類されていない操作は irreversible として扱う。
 - 操作名を渡すと、判定を `.rig/audit.jsonl` に記録する。`--no-record` なら記録しない。操作名を省くと、知っている操作を段ごとに一覧する。
 - `would_require` は、その段で将来求めるもの。今の段階では何も止めない（`enforced: false`）。
+
+## `/rig decision <raise|list|answer|ack|withdraw> [ids…] [--json]`
+
+```
+python3 scripts/workbench.py decision raise --question "..." --option A=... --option B=... \
+    --recommend A --class <reversible|direction|irreversible|policy_reserved|unclassified> \
+    [--evidence "..."] [--blocks-queue <queue id>] [--task <task_id>]
+python3 scripts/workbench.py decision list [--all] [--json]
+python3 scripts/workbench.py decision answer <id> --choose KEY
+python3 scripts/workbench.py decision answer <id> [<id> ...] --recommended
+python3 scripts/workbench.py decision ack <id> | withdraw <id>
+```
+
+判断の受け箱。並列で動く run が人の判断を要するときに、その問いを会話ではなく `.rig/decisions.jsonl` に残す。オーケストレーターは id だけを持てばよく、文脈の圧縮で問いを失わない。
+
+- 依頼には選択肢を 2 つ以上と推奨を必ず付ける。白紙の問いは受け付けない。
+- `reversible`（取り消せて方向を変えない）だけは、推奨で進んだと記録して受け箱に残す。人は後から確かめ（`ack`）、別の選択肢で上書きもできる。
+- それ以外（`direction`・`irreversible`・`policy_reserved`・`unclassified`）は回答を待つ。分類できない判断は待つ側に倒す。
+- 回答を待つ判断は、`--blocks-queue` で名指しした queue の項目だけを止める。関係の無い項目は並列のまま進む。
+- `answer` と `withdraw` は、止めていた項目をすぐに再判定する。次の `queue go` で、その項目は回答を添えて再開する。
+- 回答は早い者勝ち。後から来た回答は拒否し、上書きしない。回答・確認・取り下げは `.rig/audit.jsonl` にも残す。
+- Mission Control（`rig-mission-control-live`）の「Decisions waiting on you」でも、同じ回答ができる。
+
+queue の項目として動く run は、自分の queue 番号と依頼の出し方をプロンプトで受け取る。人に聞くべき判断に行き当たったら、会話で尋ねずに `decision raise` で記録し、その判断に依る作業を残して run を終える。
 
 ## `/rig summary [task_id] [--stage intro|mature] [--json]`
 

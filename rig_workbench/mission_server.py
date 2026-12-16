@@ -47,6 +47,7 @@ from .mission_ui import interactive_html
 from .workbench.config import TASK_TYPES
 from .workbench.run_index import run_index
 from .workbench.reporting import read_all_tasks
+from .orchestrate import decisions as decision_inbox
 from .workbench.state import gate_status, load_json, runs_dir
 
 MAX_BODY_BYTES = 64 * 1024
@@ -54,6 +55,8 @@ COMMAND_TIMEOUT_SECONDS = 120
 POLL_MS = 2000
 _TASK_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 _QUEUE_ID = re.compile(r"^[0-9]+$")
+_DECISION_ID = re.compile(r"^d-[0-9a-f]{8}$")
+_OPTION_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 _JOB_START_LOCK = threading.Lock()
 
 
@@ -208,6 +211,12 @@ def live_snapshot(root: pathlib.Path) -> dict[str, Any]:
     # key replaced one measurement with an unrelated one of the same name. Caught by
     # noticing the key was taken, not by a test — so a test guards it now.
     snapshot["run_index"] = run_index()
+    # The decision inbox (`wb decision`): questions parallel runs need a person for. Read
+    # here, answered only through the CLI like every other mutation on this page.
+    try:
+        snapshot["decisions"] = decision_inbox.inbox(root)
+    except (OSError, ValueError) as exc:
+        snapshot["decisions"] = {"error": f"{type(exc).__name__}: {exc}"}
     return snapshot
 
 
@@ -262,6 +271,74 @@ def action_argv(action: str, task_id: str | None, payload: dict[str, Any]) -> li
             argv += ["--note", note[:4000]]
         return argv
     raise ValueError(f"unsupported action: {action}")
+
+
+def decision_argv(action: str, payload: dict[str, Any], decision_id: str | None = None) -> list[str]:
+    """The `wb decision` argv for a Mission Control request.
+
+    Bulk answering takes the ids the page showed, never "every open decision": a decision
+    raised after the page last refreshed was not seen by the person pressing the button.
+    """
+    if action == "answer-recommended":
+        ids = payload.get("ids")
+        if not isinstance(ids, list) or not ids or len(ids) > 100:
+            raise ValueError("ids must be a non-empty list of at most 100 decision ids")
+        ids = [str(i) for i in ids]
+        if not all(_DECISION_ID.fullmatch(i) for i in ids):
+            raise ValueError("every id must be a decision id (d-xxxxxxxx)")
+        return ["wb", "decision", "answer", *ids, "--recommended"]
+    if decision_id is None or not _DECISION_ID.fullmatch(decision_id):
+        raise ValueError("a valid decision id is required")
+    note = str(payload.get("note") or "").strip()[:2000]
+    if action == "answer":
+        if payload.get("recommended") is True:
+            argv = ["wb", "decision", "answer", decision_id, "--recommended"]
+        else:
+            choice = str(payload.get("choice") or "")
+            if not _OPTION_KEY.fullmatch(choice):
+                raise ValueError("choice must be an option key")
+            argv = ["wb", "decision", "answer", decision_id, "--choose", choice]
+    elif action == "ack":
+        return ["wb", "decision", "ack", decision_id]
+    elif action == "withdraw":
+        argv = ["wb", "decision", "withdraw", decision_id]
+    else:
+        raise ValueError(f"unsupported decision action: {action}")
+    if note:
+        argv += ["--note", note]
+    return argv
+
+
+def answer_decision(root: pathlib.Path, action: str, payload: dict[str, Any],
+                    decision_id: str | None = None) -> dict[str, Any]:
+    """Record the answer, then restart the worker when the answer released queued work.
+
+    `wb decision answer` re-resolves the queue itself; the worker only starts on `queued`
+    items, so without this a released item would sit until somebody started a run.
+    """
+    with _JOB_START_LOCK, submission_lock(root):
+        result = _run_cli(root, decision_argv(action, payload, decision_id))
+        if not result["ok"] or "released (queued" not in (result.get("stdout") or ""):
+            return result
+        current = worker_state(root)
+        provider = current.get("provider")
+        if not provider:
+            result["worker"] = {"started": False,
+                                "reason": "no previous AI run to resume with; start one"}
+            return result
+        spec = validate_run_request({
+            "task": "resume after decision",
+            "provider": provider,
+            "verifier_provider": current.get("verifier_provider") or provider,
+            "max_parallel": current.get("max_parallel") or 1,
+        })
+        assert_worker_compatible(root, provider=spec["provider"],
+                                 verifier_provider=spec["verifier_provider"],
+                                 max_parallel=spec["max_parallel"])
+        result["worker"] = ensure_worker(root, provider=spec["provider"],
+                                         verifier_provider=spec["verifier_provider"],
+                                         max_parallel=spec["max_parallel"])
+    return result
 
 
 def start_durable_run(root: pathlib.Path, payload: dict[str, Any]) -> dict[str, Any]:
@@ -458,6 +535,12 @@ class MissionControlHandler(BaseHTTPRequestHandler):
                 result = _run_cli(self.server.root, action_argv("new", None, payload))
             elif path == "/api/jobs":
                 result = start_durable_run(self.server.root, payload)
+            elif path == "/api/decisions/answer-recommended":
+                result = answer_decision(self.server.root, "answer-recommended", payload)
+            elif re.fullmatch(r"/api/decisions/(d-[0-9a-f]{8})/(answer|ack|withdraw)", path):
+                dmatch = re.fullmatch(r"/api/decisions/(d-[0-9a-f]{8})/(answer|ack|withdraw)", path)
+                result = answer_decision(self.server.root, dmatch.group(2), payload,
+                                         dmatch.group(1))
             else:
                 retry = re.fullmatch(r"/api/jobs/([0-9]+)/retry", path)
                 if retry:
