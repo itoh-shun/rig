@@ -13,7 +13,8 @@ from ..govern import operations
 from ..govern.policy import EffectivePolicy, PolicyError, effective_policy
 from ..ports import Clock, FileStore, Presenter, ProcessRunner
 from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
-from . import flow_metrics, human_summary, issue_candidates, precheck
+from ..orchestrate import decisions
+from . import flow_metrics, human_summary, issue_candidates, precheck, tune_candidates
 from .contract import build as contract_build
 from .progress import from_state as progress_from_state
 from .progress import next_action
@@ -22,7 +23,7 @@ from .config import (ACTIVE_STATUSES, CHECK_ICON, GATE_PRESETS, NEXT_ACTIONS,
 from .state import (_diff_lines, _load_audit, audit_append, audit_event_weights, budget_status,
                     build_acceptance,
                     die, drift_lines, effective_base, gate_status, load_json,
-                    load_project_gates, load_task,
+                    load_project_gates, load_task, current_identity,
                     maybe_repo_root, now_iso, repo_root, resolve_task_id, runs_dir)
 
 
@@ -635,10 +636,9 @@ def cmd_stats(args: argparse.Namespace) -> None:
 
 # ── wb flow (core in flow_metrics) ─────────────────────────────────────────────────────────────────────────────────
 
-def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
-             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
-             clock: Clock = SYSTEM_CLOCK) -> None:
-    """`wb flow`: lead-time breakdown and human interventions over merged pull requests."""
+def _pull_request_records(args: argparse.Namespace, runner: ProcessRunner, files: FileStore,
+                         clock: Clock, *, with_paths: bool) -> tuple[list, dict, str]:
+    """The merged pull requests `wb flow` and `wb tune` read: fetched, or saved by `--dump`."""
     if bool(args.repo) == bool(args.input):
         die("give exactly one of --repo owner/name (fetch through gh) or --from FILE")
     if args.since_days < 1:
@@ -656,53 +656,45 @@ def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
         prs = data.get("pull_requests") if isinstance(data, dict) else data
         if not isinstance(prs, list):
             die(f"--from: expected {flow_metrics.INPUT_SCHEMA} (an object with pull_requests, or a list)")
-        source = {"input": args.input}
-    else:
-        since = clock.now() - datetime.timedelta(days=args.since_days)
-        try:
-            prs = flow_metrics.fetch(args.repo, since=since, runner=runner,
-                        tags_from=pathlib.Path(args.tags_from) if args.tags_from else None)
-        except flow_metrics.FetchError as exc:
-            die(str(exc))
-        source = {"repo": args.repo, "since_days": args.since_days}
-        if args.dump:
-            files.write_text(pathlib.Path(args.dump), json.dumps(
-                {"schema": flow_metrics.INPUT_SCHEMA, "source": source, "pull_requests": prs},
-                ensure_ascii=False, indent=2) + "\n")
+        return prs, {"input": args.input}, pattern
+    since = clock.now() - datetime.timedelta(days=args.since_days)
+    tags_from = getattr(args, "tags_from", None)
+    try:
+        prs = flow_metrics.fetch(args.repo, since=since, runner=runner,
+                                 tags_from=pathlib.Path(tags_from) if tags_from else None,
+                                 with_paths=with_paths, agent_pattern=pattern)
+    except flow_metrics.FetchError as exc:
+        die(str(exc))
+    source = {"repo": args.repo, "since_days": args.since_days}
+    if args.dump:
+        files.write_text(pathlib.Path(args.dump), json.dumps(
+            {"schema": flow_metrics.INPUT_SCHEMA, "source": source, "pull_requests": prs},
+            ensure_ascii=False, indent=2) + "\n")
+    return prs, source, pattern
+
+
+def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
+             clock: Clock = SYSTEM_CLOCK) -> None:
+    """`wb flow`: lead-time breakdown and human interventions over merged pull requests."""
+    prs, source, pattern = _pull_request_records(args, runner, files, clock, with_paths=False)
     report = flow_metrics.build_report(prs, agent_pattern=pattern, source=source)
     out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json else flow_metrics.render_human(report))
 
 
-# ── wb issue-candidates (core in issue_candidates) ───────────────────────────────────────
+# ── wb tune (core in tune_candidates) ────────────────────────────────────────────────────
 
-def cmd_issue_candidates(args: argparse.Namespace, out: Presenter = CONSOLE, *,
-                         runner: ProcessRunner = SUBPROCESS,
-                         files: FileStore = LOCAL_FILES) -> None:
-    """`wb issue-candidates`: evidence for issue drafts, with what is already filed removed."""
-    if args.min_markers < 1:
-        die("--min-markers must be 1 or more")
-    ic = issue_candidates
-    found: list[dict] = []
-    sources: dict = {}
-    try:
-        if args.tune:
-            found += ic.from_tune(ic.load_json_file(pathlib.Path(args.tune), files))
-            sources["tune"] = args.tune
-        if not args.no_incidents:
-            found += ic.from_incidents(repo_root(), files)
-            sources["incidents"] = ".rig/runs/*/outcome.json"
-        if not args.no_markers:
-            found += ic.from_markers(pathlib.Path(args.path or "."), runner,
-                                     min_markers=args.min_markers)
-            sources["markers"] = args.path or "."
-        issues = ic.open_issues(args.repo, runner) if args.repo else None
-    except ic.CollectError as exc:
-        die(str(exc))
-    if args.repo:
-        sources["open_issues"] = args.repo
-    report = ic.build_report(found, issues=issues, source=sources)
+def cmd_tune(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
+             clock: Clock = SYSTEM_CLOCK) -> None:
+    """`wb tune`: modules where interventions recur, and the kind of fix each points to."""
+    if args.min_prs < 1 or args.depth < 1:
+        die("--min-prs and --depth must be 1 or more")
+    prs, source, pattern = _pull_request_records(args, runner, files, clock, with_paths=True)
+    report = tune_candidates.build_report(prs, agent_pattern=pattern, min_prs=args.min_prs,
+                                          depth=args.depth, source=source)
     out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json
-            else ic.render_human(report))
+            else tune_candidates.render_human(report))
 
 
 # ── wb precheck (the sensors live in precheck) ───────────────────────────────────────────
@@ -811,3 +803,136 @@ def cmd_operation(args: argparse.Namespace, out: Presenter = CONSOLE) -> None:
     out.out(f"  would require: {needs}")
     out.out("  enforced: no — stage 4 records the classification only"
             + (" (written to .rig/audit.jsonl)" if result["recorded"] else ""))
+
+
+def _release_queue(held: list[str]) -> list[str]:
+    """Re-resolve the local queue now, so an answered item is `queued` for the worker.
+
+    The queue resolves at every `queue go` anyway; doing it here is what lets Mission
+    Control's worker, which only starts on `queued` items, pick the answer up without anyone
+    running GO by hand. A queue that cannot be read is reported, and the answer stands.
+    """
+    from ..orchestrate import queueing
+    try:
+        runnable, still = queueing.resolve_dependencies()
+    except Exception as exc:  # noqa: BLE001 - the answer is recorded; releasing is best effort
+        return [f"[WARN] the queue could not be re-resolved ({type(exc).__name__}: {exc}); "
+                f"the next `queue go` will release {', '.join('#' + q for q in held)}"]
+    ready = [str(it.get("id")) for it in runnable if str(it.get("id")) in held]
+    waiting = [h for h in still if str(h.get("id")) in held]
+    lines = []
+    if ready:
+        lines.append("released (queued for the next `queue go`): " + ", ".join("#" + q for q in ready))
+    for h in waiting:
+        lines.append(f"still held: #{h['id']} — {h['reason']}")
+    return lines
+
+
+def cmd_decision(args: argparse.Namespace, out: Presenter = CONSOLE,
+                 files: FileStore = LOCAL_FILES, clock: Clock = SYSTEM_CLOCK) -> None:
+    """`wb decision`: the decision inbox — raise, list, answer, acknowledge, withdraw.
+
+    The ledger lives in the main checkout, so a worker in a task worktree and the person at
+    Mission Control read and write the same one.
+    """
+    root = repo_root()
+    action = args.action
+    try:
+        if action == "raise":
+            options = [decisions.parse_option(o) for o in (args.option or [])]
+            state = decisions.raise_decision(
+                root, question=args.question or "", options=options,
+                recommended=args.recommend or "", klass=args.klass,
+                evidence=args.evidence or [], blocks_queue=args.blocks_queue or [],
+                task_id=args.task, source=args.source, files=files, clock=clock)
+            audit_append(root, {"ts": now_iso(), "action": "decision_raised", "decision": state["id"],
+                                "class": state["class"], "status": state["status"],
+                                "blocks_queue": state["blocks_queue"]})
+            if args.json:
+                out.out(json.dumps(state, ensure_ascii=False, indent=2))
+            elif state["status"] == decisions.AUTO_PROCEEDED:
+                out.out(f"{state['id']}: reversible — proceed on the recommendation "
+                        f"({state['recommended']}); it stays in the inbox for review")
+            else:
+                held = ", ".join("#" + q for q in state["blocks_queue"]) or "nothing in the queue"
+                out.out(f"{state['id']}: open — waits for a person; holds {held}. "
+                        f"Stop the work that depends on it and end this run; do not wait here.")
+            return
+        if action == "list":
+            report = decisions.inbox(root, include_all=args.all, files=files)
+            if args.json:
+                out.out(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                for line in decisions.render_human(report):
+                    out.out(line)
+            return
+        ids = list(args.ids or [])
+        if not ids:
+            die(f"`decision {action}` needs at least one decision id")
+        who = current_identity(root)
+        results = []
+        if action == "answer":
+            if args.choose and (args.recommended or len(ids) != 1):
+                die("--choose answers exactly one decision; use --recommended for several")
+            if not args.choose and not args.recommended:
+                die("say which option: --choose KEY, or --recommended to take the recommendation")
+            for did in ids:
+                results.append(decisions.answer(root, did, choice=args.choose,
+                                                recommended=args.recommended, by=who,
+                                                note=args.note or "", files=files, clock=clock))
+        elif action == "ack":
+            for did in ids:
+                results.append(decisions.acknowledge(root, did, by=who, files=files, clock=clock))
+        elif action == "withdraw":
+            for did in ids:
+                results.append(decisions.withdraw(root, did, by=who, note=args.note or "",
+                                                  files=files, clock=clock))
+        else:
+            die(f"unknown action {action!r}")
+        for st in results:
+            audit_append(root, {"ts": now_iso(), "action": f"decision_{action}", "decision": st["id"],
+                                "status": st["status"], "choice": st.get("choice"), "by": who})
+        if args.json:
+            out.out(json.dumps(results, ensure_ascii=False, indent=2))
+            return
+        for st in results:
+            tail = f" → {st['choice']}" if st.get("choice") else ""
+            out.out(f"{st['id']}: {st['status']}{tail}")
+        held = sorted({q for st in results for q in st["blocks_queue"]}, key=int)
+        if held and action in ("answer", "withdraw"):
+            for line in _release_queue(held):
+                out.out(line)
+    except decisions.DecisionError as exc:
+        die(str(exc))
+
+
+# ── wb issue-candidates (core in issue_candidates) ───────────────────────────────────────
+
+def cmd_issue_candidates(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+                         runner: ProcessRunner = SUBPROCESS,
+                         files: FileStore = LOCAL_FILES) -> None:
+    """`wb issue-candidates`: evidence for issue drafts, with what is already filed removed."""
+    if args.min_markers < 1:
+        die("--min-markers must be 1 or more")
+    ic = issue_candidates
+    found: list[dict] = []
+    sources: dict = {}
+    try:
+        if args.tune:
+            found += ic.from_tune(ic.load_json_file(pathlib.Path(args.tune), files))
+            sources["tune"] = args.tune
+        if not args.no_incidents:
+            found += ic.from_incidents(repo_root(), files)
+            sources["incidents"] = ".rig/runs/*/outcome.json"
+        if not args.no_markers:
+            found += ic.from_markers(pathlib.Path(args.path or "."), runner,
+                                     min_markers=args.min_markers)
+            sources["markers"] = args.path or "."
+        issues = ic.open_issues(args.repo, runner) if args.repo else None
+    except ic.CollectError as exc:
+        die(str(exc))
+    if args.repo:
+        sources["open_issues"] = args.repo
+    report = ic.build_report(found, issues=issues, source=sources)
+    out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json
+            else ic.render_human(report))

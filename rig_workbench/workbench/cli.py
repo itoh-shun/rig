@@ -66,9 +66,9 @@ from .injection import cmd_scan_injection
 from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
-from .reporting import (cmd_audit, cmd_board, cmd_flow, cmd_gates, cmd_log, cmd_operation,
-                        cmd_issue_candidates, cmd_precheck, cmd_stats, cmd_status,
-                        cmd_summary)
+from .reporting import (cmd_audit, cmd_board, cmd_decision, cmd_flow, cmd_gates, cmd_log,
+                        cmd_issue_candidates, cmd_operation, cmd_precheck, cmd_stats,
+                        cmd_status, cmd_summary, cmd_tune)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
 from .stale_refs import cmd_stale_refs
@@ -673,6 +673,37 @@ def build_parser() -> argparse.ArgumentParser:
                    help="machine-readable output (rig.operation-classification/v1)")
     p.set_defaults(func=cmd_operation)
 
+    p = sub.add_parser("decision", help="the decision inbox: a question a run needs a person "
+                       "for, kept in .rig/decisions.jsonl instead of a conversation; open "
+                       "decisions hold the queue items they name until answered")
+    p.add_argument("action", choices=["raise", "list", "answer", "ack", "withdraw"],
+                   help="raise a request, list the inbox, answer, acknowledge an auto-proceeded "
+                        "one, or withdraw one that is no longer needed")
+    p.add_argument("ids", nargs="*", help="decision ids (answer / ack / withdraw)")
+    p.add_argument("--question", help="raise: what has to be decided")
+    p.add_argument("--option", action="append", metavar="KEY=label",
+                   help="raise: one option (repeat; at least two)")
+    p.add_argument("--recommend", metavar="KEY", help="raise: the option the worker would take")
+    p.add_argument("--class", dest="klass", default="unclassified",
+                   choices=["reversible", "direction", "irreversible", "policy_reserved",
+                            "unclassified"],
+                   help="raise: only reversible proceeds on the recommendation; the rest wait "
+                        "(default: unclassified, which waits)")
+    p.add_argument("--evidence", action="append", metavar="TEXT",
+                   help="raise: what the recommendation rests on (repeatable)")
+    p.add_argument("--blocks-queue", action="append", metavar="ID",
+                   help="raise: a local queue item that must wait for the answer (repeatable)")
+    p.add_argument("--task", help="raise: the workbench task that asked")
+    p.add_argument("--source", help="raise: who asked (a session, a worker)")
+    p.add_argument("--choose", metavar="KEY", help="answer: the option chosen")
+    p.add_argument("--recommended", action="store_true",
+                   help="answer: take each named decision's recommendation")
+    p.add_argument("--note", help="answer / withdraw: a note kept with the record")
+    p.add_argument("--all", action="store_true", help="list: include settled decisions")
+    p.add_argument("--json", action="store_true",
+                   help="machine-readable output (list: rig.decision-inbox/v1)")
+    p.set_defaults(func=cmd_decision)
+
     p = sub.add_parser("precheck", help="run the gate's deterministic sensors (secrets, destructive "
                        "commands, injection markers) over the current branch's unfinished work — "
                        "no rig task needed, nothing written (frontier-engineering brief, stage 2)")
@@ -700,6 +731,29 @@ def build_parser() -> argparse.ArgumentParser:
                         "Claude-Session:); bot authors always count")
     p.add_argument("--json", action="store_true", help="machine-readable output (rig.flow/v1)")
     p.set_defaults(func=cmd_flow)
+
+    p = sub.add_parser("tune", help="modules where people keep stepping in on agent work, and "
+                       "the kind of fix each points to (test / steering / gate); rig names where "
+                       "to look, a person writes the fix (frontier-engineering principle 10)")
+    p.add_argument("--repo", metavar="OWNER/NAME",
+                   help="fetch merged pull requests, their changed paths and review comments "
+                        "through `gh api`")
+    p.add_argument("--from", dest="input", metavar="FILE",
+                   help="read rig.flow-input/v1 records saved by `wb tune --dump`")
+    p.add_argument("--since-days", type=int, default=28,
+                   help="with --repo: pull requests merged in the last N days (default 28)")
+    p.add_argument("--dump", metavar="FILE", help="with --repo: also write the fetched records")
+    p.add_argument("--min-prs", type=int, default=2,
+                   help="list a module once interventions landed in it on this many pull "
+                        "requests (default 2)")
+    p.add_argument("--depth", type=int, default=2,
+                   help="directories that name a module when no features/ packages/ apps/ "
+                        "modules/ services/ segment does (default 2)")
+    p.add_argument("--agent-pattern",
+                   help="regex over a commit message marking it as an agent's (as `wb flow`)")
+    p.add_argument("--json", action="store_true",
+                   help="machine-readable output (rig.tune-candidates/v1)")
+    p.set_defaults(func=cmd_tune)
 
     p = sub.add_parser("issue-candidates", help="collect evidence for issue drafts (wb tune "
                        "report, unfixed incidents, TODO/FIXME with no issue) and mark what open "

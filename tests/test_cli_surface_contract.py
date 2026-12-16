@@ -59,14 +59,14 @@ TOP_LEVEL_SUBCOMMANDS = frozenset({
 WB_SUBCOMMANDS = frozenset({
     "accept", "anomaly-trigger", "assurance-derive", "assurance-target", "audit",
     "board", "budget-plan", "change-graph", "cockpit", "compose-options",
-    "confidence", "context", "contract", "dev-loop", "diff", "digest", "discard",
+    "confidence", "context", "contract", "decision", "dev-loop", "diff", "digest", "discard",
     "drill-corpus", "effectiveness", "expected-outcome", "flow", "gate", "gates", "gc",
     "import", "instincts", "intent", "issue-candidates", "intent-derive", "knowledge-candidate", "log",
     "new", "note", "operation", "precheck", "provenance", "receipt", "record-commit", "record-outcome",
     "review", "route", "route-team", "scan-anchors", "scan-destructive",
     "scan-injection", "scan-ja-prose", "scan-secrets", "stale-refs", "stats",
     "status", "step", "stream-checks", "summary", "synthesise", "trace-commit",
-    "verify-provenance", "wakeups",
+    "tune", "verify-provenance", "wakeups",
 })
 
 # `rig-wb govern --help` — the org/team layer.

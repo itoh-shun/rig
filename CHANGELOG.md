@@ -4,6 +4,42 @@
 
 ### Added
 
+- **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
+  you*.** When one session orchestrates parallel runs, a question a worker needs a person
+  for no longer comes back as a line in that session's transcript, where progress reports
+  bury it and compaction loses it. The worker records it in `.rig/decisions.jsonl` with
+  options and a recommendation, and names the queue items that wait on it. Only a
+  `reversible` choice proceeds on the recommendation, and it stays in the inbox for review;
+  every other class (`direction`, `irreversible`, `policy_reserved`, `unclassified`) holds
+  only the items it names. `queue go` reports those as `[WAIT]`, not as failures, and runs
+  the rest in parallel. Answers are given with `wb decision answer` or from Mission Control,
+  one at a time or as a batch of recommendations, and are also written to
+  `.rig/audit.jsonl`. An answer releases the held item at once, and Mission Control restarts
+  its worker. The resumed run is told every decision already made for it. The first answer
+  in the ledger stands; a later one is refused, not applied over it. New schemas
+  `rig.decision-request/v1` and `rig.decision-inbox/v1`.
+- **Policy `proceed-on-recommendation` (迷ったら推奨で進める).** A reversible decision that
+  does not change direction is made on the recommended option, with the chosen option, the
+  rejected ones and the reason left in the report or the run's log for a person to overturn
+  later. Direction (which problem to solve, design and architecture, API contracts,
+  dependencies), irreversible operations and operations a policy reserves for a person still
+  stop — as one question with the recommendation as its default answer, never a blank one.
+  Gate verdicts are out of scope. `talk-loop` step 5 now proceeds on the recommended reading
+  for reversible ambiguity instead of asking. Recorded as rig's first operating rule in
+  `docs/frontier-engineering-principles.ja.md`, derived from principles 2, 8 and 10 and
+  bounded by 5 and 7.
+- **`rig-wb wb tune`: where people keep stepping in, and which kind of fix that points to
+  (frontier-engineering principle 10).** Reads the same merged pull requests as `wb flow`,
+  charges each intervention to the module it landed in (an unsigned commit to the paths that
+  commit changed, a changes-requested review to the paths its inline comments name, the whole
+  pull request only when neither is recorded, and says so), and lists modules where it
+  happened on `--min-prs` (default 2) pull requests with candidate fixes: test and steering
+  for hand fixes, gate and steering for review push-back. CLI, MCP and permission candidates
+  are reported as not derivable from a pull request. Nothing is written but `--dump`; the fix
+  stays a person's. `flow_metrics.fetch(with_paths=True)` collects the paths and comments,
+  calling only for unsigned commits and changes-requested reviews. New schema
+  `rig.tune-candidates/v1`.
+
 - **Recipe `issue-supply` and `rig-wb wb issue-candidates`: issue drafts from evidence that
   already exists.** The frontier-engineering measurement put the longest wait before the work
   (a median of 23 hours from issue to first commit on PB-SaaS/joy-pla-one). The recipe
@@ -17,6 +53,15 @@
   output, CI on the default branch and dependency advisories are reported as not collected.
   Nothing is filed. New schema `rig.issue-candidates/v1`; new output contract `issue-draft`.
   It is a periodic backlog step, not part of the everyday development flow.
+
+### Changed
+
+- **`wb flow` and `wb tune` fetch pull requests eight at a time.** On PB-SaaS/joy-pla-one
+  (224 merged PRs in 14 days) `wb flow --repo` went from 262 s to 35 s and `wb tune --repo`
+  from 479 s to 64 s, with identical reports. Records keep the listing's order and a shared
+  linked issue is read once. A `gh api` call that failed on a dropped connection, a timeout,
+  a 5xx, a 429 or GitHub's secondary rate limit is retried after 1, 3 and 9 seconds; a 404 or
+  a permission error is not.
 
 ## [3.7.0] - 2026-12-14
 

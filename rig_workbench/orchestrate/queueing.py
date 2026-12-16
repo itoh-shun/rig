@@ -84,6 +84,36 @@ def _runs_dir():
     return QUEUE_PATH.parent / "runs"
 
 
+def _decision_root():
+    """The repository root whose `.rig/decisions.jsonl` holds this queue's decisions.
+
+    Derived from `QUEUE_PATH` for the same reason `_runs_dir` is: the queue and the ledger
+    that holds its items must be read out of the same `.rig/`.
+    """
+    return QUEUE_PATH.parent.parent
+
+
+def _decisions():
+    from . import decisions
+    return decisions
+
+
+def _open_decisions(item_id) -> list[dict]:
+    """Open decisions holding this item. An unreadable ledger holds nothing back: the ledger
+    is advisory input to the queue, and its problems are reported by `wb decision list`."""
+    try:
+        return _decisions().open_blocking(_decision_root(), item_id)
+    except (OSError, ValueError):
+        return []
+
+
+def _decision_note(open_rows: list[dict]) -> str:
+    first = open_rows[0]
+    more = f" (+{len(open_rows) - 1} more)" if len(open_rows) > 1 else ""
+    return (f"waiting on decision {first['id']}{more}: {first['question'][:120]} — answer it with "
+            f"`rig-wb wb decision answer {first['id']} --choose KEY` or in Mission Control")
+
+
 def _gh_cli(backend: str) -> str:
     return {"github": "gh", "gitlab": "glab"}[backend]
 
@@ -369,6 +399,15 @@ def resolve_dependencies() -> tuple[list[dict], list[dict]]:
         for it in rows:
             if not isinstance(it, dict) or it.get("status") not in RESOLVABLE:
                 continue
+            pending = _open_decisions(it.get("id"))
+            if pending:
+                # A person has not answered yet. Held exactly like a dependency that is not
+                # accepted: persisted, with the reason, so the worker does not spin on it.
+                it["status"] = deps.WAITING
+                it["dependency_note"] = _decision_note(pending)[:300]
+                held.append({"id": it["id"], "task": it.get("task"), "state": deps.WAITING,
+                             "reason": it["dependency_note"]})
+                continue
             verdict = deps.resolve(it, rows, runs)
             if verdict["state"] == deps.READY:
                 # Items held on a previous GO come back as `queued` so that the store
@@ -474,7 +513,32 @@ def queue_cancel(backend: str, item_id, cfg: dict) -> str:
     return "missing", ""
 
 
-def _build_queue_task_prompt(task: str, provider: str) -> str:
+def _decision_prompt(queue_id, settled: list[str]) -> str:
+    """What a queue run is told about the decision inbox: how to ask, and what was answered.
+
+    Without the queue id a worker could not name the item its question holds, and without
+    the answers a resumed run would ask the same question again.
+    """
+    if queue_id is None:
+        return ""
+    text = (
+        f"\nThis is queue item #{queue_id}. If you reach a decision you may not make on your own "
+        f"(direction, an irreversible or policy-reserved operation, or one you cannot classify), "
+        f"do not ask in this conversation and do not wait: record it with "
+        f"`rig-wb wb decision raise --question \"...\" --option A=... --option B=... "
+        f"--recommend A --class <direction|irreversible|policy_reserved|unclassified> "
+        f"--evidence \"...\" --blocks-queue {queue_id}`, leave the work that depends on it "
+        f"undone, and end with 'STATUS: done'. The queue holds this item until a person answers "
+        f"and runs it again with the answer. A reversible choice that does not change direction "
+        f"is recorded with `--class reversible`; proceed on its recommendation.\n")
+    if settled:
+        text += ("Decisions already made for this item (do not ask them again; follow them):\n"
+                 + "\n".join(f"- {line}" for line in settled) + "\n")
+    return text
+
+
+def _build_queue_task_prompt(task: str, provider: str, queue_id=None,
+                             settled: list[str] | None = None) -> str:
     """Generation prompt that dispatches each queue item.
 
     The `rig`/`claude` providers run in parallel as **separate processes** of headless
@@ -497,8 +561,10 @@ def _build_queue_task_prompt(task: str, provider: str) -> str:
             f'Run: /rig:go "{task}"\n'
             "Once the gate is settled (one of passed/passed_with_warnings/failed), output "
             "'STATUS: done' at the end."
+            + _decision_prompt(queue_id, settled or [])
         )
-    return _build_prompt({"recipe": "queue", "goal": task}, {"id": "task", "instruction": task}, None)
+    return (_build_prompt({"recipe": "queue", "goal": task}, {"id": "task", "instruction": task}, None)
+            + _decision_prompt(queue_id, settled or []))
 
 
 def _build_queue_verify_prompt(task: str, product: str) -> str:
@@ -676,7 +742,17 @@ def _cmd_queue_dispatch(sub, free, backend, cfg, gen, ver, max_parallel, *,
             return {"id": it["id"], "task": task, "ok": False, "task_id": "",
                     "skipped": True}
         try:
-            rc, reply = run_provider(gen, "generator", _build_queue_task_prompt(task, gen), cfg)
+            settled: list[str] = []
+            if backend == "local":
+                try:
+                    dec = _decisions()
+                    settled = dec.resume_lines(dec.settled_for(_decision_root(), it["id"]))
+                except (OSError, ValueError):
+                    settled = []
+            rc, reply = run_provider(
+                gen, "generator",
+                _build_queue_task_prompt(task, gen, it["id"] if backend == "local" else None,
+                                         settled), cfg)
             # The only trace linking this queue item to the workbench task it created:
             # registration happened inside the provider's own session (see
             # workbench.batch for why an unrecoverable id is reported, not guessed).
@@ -691,6 +767,14 @@ def _cmd_queue_dispatch(sub, free, backend, cfg, gen, ver, max_parallel, *,
             # ex.map propagates the first exception and discards the other results, which
             # left every remaining item pinned at `running` with no way to tell why (#360).
             ok, note = False, f"❌ rig: {type(e).__name__}: {e}"[:300]
+        pending = _open_decisions(it["id"]) if backend == "local" else []
+        if pending:
+            # The run stopped on a question it may not answer itself. That is neither a
+            # success nor a failure of the batch: the item waits for the person, and the
+            # next GO runs it again with the answer.
+            _set_status(it["id"], deps.WAITING, _decision_note(pending)[:300], task_id)
+            return {"id": it["id"], "task": task, "ok": True, "task_id": task_id,
+                    "waiting": True, "decisions": [d["id"] for d in pending]}
         _set_status(it["id"], "done" if ok else "failed", note, task_id)
         return {"id": it["id"], "task": task, "ok": ok, "task_id": task_id}
 
@@ -699,9 +783,13 @@ def _cmd_queue_dispatch(sub, free, backend, cfg, gen, ver, max_parallel, *,
     # An item another process claimed was not this batch's work and is not this batch's
     # failure. It is reported, and it is not counted.
     skipped = [r for r in every if r.get("skipped")]
-    results = [r for r in every if not r.get("skipped")]
+    waiting = [r for r in every if r.get("waiting")]
+    results = [r for r in every if not r.get("skipped") and not r.get("waiting")]
     for r in skipped:
         out.out(f"  [SKIP] #{r['id']}  {r['task']} — claimed by another `queue go`")
+    for r in waiting:
+        out.out(f"  [WAIT] #{r['id']}  {r['task']} — decision {', '.join(r['decisions'])} "
+                f"waits for a person (`rig-wb wb decision list`)")
     done = sum(1 for r in results if r["ok"])
     for r in results:
         out.out(f"  [{'DONE' if r['ok'] else 'FAIL'}] #{r['id']}  {r['task']}")
@@ -729,12 +817,19 @@ def _held_lines(held: list[dict]) -> list[str]:
     """
     if not held:
         return []
-    lines = ["", f"=== {len(held)} item(s) held on dependencies ==="]
+    lines = ["", f"=== {len(held)} item(s) held on dependencies or decisions ==="]
     for row in held:
         lines.append(f"  [{row['state']:<7}] #{row['id']}  {row['task']}")
         lines.append(f"            {row['reason']}")
-    lines.append("  These do not run in this batch. Accept what they depend on "
-                 "(`workbench.py board` → `accept`), then run GO again.")
+    on_decision = any(str(row.get("reason", "")).startswith("waiting on decision") for row in held)
+    on_dependency = any(not str(row.get("reason", "")).startswith("waiting on decision")
+                        for row in held)
+    if on_dependency:
+        lines.append("  These do not run in this batch. Accept what they depend on "
+                     "(`workbench.py board` → `accept`), then run GO again.")
+    if on_decision:
+        lines.append("  Decisions wait for a person: `rig-wb wb decision list`, or Mission Control. "
+                     "An answer releases the item it holds.")
     return lines
 
 

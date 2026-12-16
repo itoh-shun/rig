@@ -79,6 +79,14 @@ Mission Control can fetch `rig.queue-dependencies/v1` (nodes and edges, carrying
 
 The problem of opening several terminals and losing track of which was doing what goes away because `/rig:go board` is the single source of truth.
 
+## Decisions: a question waits in the inbox, not in a conversation
+
+When one session orchestrates many parallel runs, every "which way?" a worker reaches used to come back as a line in that session's transcript, where it competed with progress reports and was lost to compaction. A queue run now records it instead: `rig-wb wb decision raise ... --blocks-queue <its id>`, with options, a recommendation and a class, and ends. Its prompt tells it its own queue id and how to raise.
+
+- **Only `reversible` proceeds on its own**, on the recommendation, and stays in the inbox for review. `direction`, `irreversible`, `policy_reserved` and `unclassified` wait for a person.
+- **An open decision holds only the items it names.** GO reports them as `[WAIT]`, not as failures, and keeps running everything else in parallel.
+- **Answer in one place**: `rig-wb wb decision list`, then `answer <id> --choose KEY` or `answer <id>... --recommended`, or the *Decisions waiting on you* panel in Mission Control. The answer releases the item at once; the resumed run is told every decision already made for it, so it does not ask again.
+
 ## Backends (where the queue lives)
 
 | backend | What it is | How state is held |
