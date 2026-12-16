@@ -13,7 +13,7 @@ from ..govern import operations
 from ..govern.policy import EffectivePolicy, PolicyError, effective_policy
 from ..ports import Clock, FileStore, Presenter, ProcessRunner
 from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
-from . import flow_metrics, human_summary, precheck
+from . import flow_metrics, human_summary, issue_candidates, precheck
 from .contract import build as contract_build
 from .progress import from_state as progress_from_state
 from .progress import next_action
@@ -671,6 +671,38 @@ def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
                 ensure_ascii=False, indent=2) + "\n")
     report = flow_metrics.build_report(prs, agent_pattern=pattern, source=source)
     out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json else flow_metrics.render_human(report))
+
+
+# ── wb issue-candidates (core in issue_candidates) ───────────────────────────────────────
+
+def cmd_issue_candidates(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+                         runner: ProcessRunner = SUBPROCESS,
+                         files: FileStore = LOCAL_FILES) -> None:
+    """`wb issue-candidates`: evidence for issue drafts, with what is already filed removed."""
+    if args.min_markers < 1:
+        die("--min-markers must be 1 or more")
+    ic = issue_candidates
+    found: list[dict] = []
+    sources: dict = {}
+    try:
+        if args.tune:
+            found += ic.from_tune(ic.load_json_file(pathlib.Path(args.tune), files))
+            sources["tune"] = args.tune
+        if not args.no_incidents:
+            found += ic.from_incidents(repo_root(), files)
+            sources["incidents"] = ".rig/runs/*/outcome.json"
+        if not args.no_markers:
+            found += ic.from_markers(pathlib.Path(args.path or "."), runner,
+                                     min_markers=args.min_markers)
+            sources["markers"] = args.path or "."
+        issues = ic.open_issues(args.repo, runner) if args.repo else None
+    except ic.CollectError as exc:
+        die(str(exc))
+    if args.repo:
+        sources["open_issues"] = args.repo
+    report = ic.build_report(found, issues=issues, source=sources)
+    out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json
+            else ic.render_human(report))
 
 
 # ── wb precheck (the sensors live in precheck) ───────────────────────────────────────────

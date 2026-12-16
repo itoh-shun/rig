@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Recipe `issue-supply` and `rig-wb wb issue-candidates`: issue drafts from evidence that
+  already exists.** The frontier-engineering measurement put the longest wait before the work
+  (a median of 23 hours from issue to first commit on PB-SaaS/joy-pla-one). The recipe
+  collects, drafts and verifies; a person decides what to file. `wb issue-candidates` gathers
+  the material deterministically — a `wb tune` report, incidents no fix was linked to, and
+  TODO/FIXME markers that name no issue — and, with `--repo`, marks candidates an open issue
+  already covers (`duplicate` by the `rig-issue-candidate: <key>` line a draft carries,
+  `related` when an open issue names the same place — a task id or a module path of three or
+  more segments; broader paths are compared by key only, as `compared_by` says). Without
+  `--repo` every candidate is `unchecked`. Lint
+  output, CI on the default branch and dependency advisories are reported as not collected.
+  Nothing is filed. New schema `rig.issue-candidates/v1`; new output contract `issue-draft`.
+  It is a periodic backlog step, not part of the everyday development flow.
+
 ## [3.7.0] - 2026-12-14
 
 The frontier-engineering design brief is agreed, and stages 2–5 and 7–9 are in: rig is

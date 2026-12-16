@@ -685,6 +685,25 @@ def test_group2_wb_flow_reads_rig_flow_input_v1_and_answers_in_rig_flow_v1(
     assert payload["by_producer"]["agent"]["pull_requests"] == 1
 
 
+def test_group2_wb_issue_candidates_answers_in_rig_issue_candidates_v1(
+        task, rig_cli_json, tmp_path):
+    """Reads a saved `wb tune` report; without --repo nothing is fetched. `not_collected` and
+    `decides` are contract: a candidate list that hid what it did not read, or who files the
+    issue, would read as a complete backlog."""
+    repo, _ = task
+    saved = write_json(tmp_path / "tune.json", {
+        "schema": "rig.tune-candidates/v1",
+        "candidates": [{"module": "src/app", "kind": "unsigned_commit",
+                        "pull_requests": [1, 2], "evidence": [], "fixes": []}]})
+    payload = rig_cli_json("wb", "issue-candidates", "--tune", saved, "--no-markers", "--json",
+                           cwd=repo, expect_returncode=0)
+    assert_document(
+        payload, schema="rig.issue-candidates/v1",
+        required={"schema", "source", "counts", "candidates", "not_collected", "decides"},
+        what="`wb issue-candidates --json`")
+    assert payload["counts"]["unchecked"] == 1
+
+
 def test_group2_wb_precheck_answers_in_rig_precheck_v1_with_no_rig_task(
         rig_git_repo, rig_cli_json):
     """No task is created and nothing is required under `.rig/`: the agent calling this is
