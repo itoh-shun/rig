@@ -18,6 +18,16 @@
   its worker. The resumed run is told every decision already made for it. The first answer
   in the ledger stands; a later one is refused, not applied over it. New schemas
   `rig.decision-request/v1` and `rig.decision-inbox/v1`.
+- **Policy `proceed-on-recommendation` (迷ったら推奨で進める).** A reversible decision that
+  does not change direction is made on the recommended option, with the chosen option, the
+  rejected ones and the reason left in the report or the run's log for a person to overturn
+  later. Direction (which problem to solve, design and architecture, API contracts,
+  dependencies), irreversible operations and operations a policy reserves for a person still
+  stop — as one question with the recommendation as its default answer, never a blank one.
+  Gate verdicts are out of scope. `talk-loop` step 5 now proceeds on the recommended reading
+  for reversible ambiguity instead of asking. Recorded as rig's first operating rule in
+  `docs/frontier-engineering-principles.ja.md`, derived from principles 2, 8 and 10 and
+  bounded by 5 and 7.
 
 ## [3.7.0] - 2026-12-14
 

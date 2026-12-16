@@ -462,6 +462,7 @@ RUN が完了した後（またはユーザーが `--capture` フラグを明示
 | subagent 出力を縛る | `patterns/structured-report` ＋ `facets/output-contracts/review-verdict` |
 | reviewer を起動する | agent: security-reviewer / design-reviewer / test-reviewer（無ければ facet: `facets/personas/{security,design,test}-reviewer` にフォールバック） |
 | PR / push 時のガード | `facets/policies/pr-hygiene` |
+| 判断に迷ったとき（推奨で進めるか、推奨案を添えて尋ねるか） | `facets/policies/proceed-on-recommendation` |
 | review だけ固定で回す | `recipes/review-only` |
 | 品質を毎回一定にする（非決定→決定品質） | `patterns/acceptance-gate` |
 | AI の癖排除・可読性を厳しく見る（敵対レビュー） | `facets/instructions/adversarial-review` ＋ `recipes/adversarial-review` |
