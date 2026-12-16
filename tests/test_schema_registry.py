@@ -116,6 +116,7 @@ FROZEN_SCHEMA_IDS = {
     "rig.queue-dependencies/v1",
     "rig.resolved-workflow/v1",
     "rig.team-routing/v1",
+    "rig.tune-candidates/v1",
     "rig.waivers/v2",
     "rig.wakeups-ceiling/v1",
     "rig.wakeups/v1",

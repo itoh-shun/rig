@@ -43,11 +43,13 @@ mention, for the reason `issue_link.py` gives.
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime
 import json
 import pathlib
 import re
 import statistics
+import time
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -256,11 +258,24 @@ class FetchError(RuntimeError):
     pass
 
 
+#: A failure worth another try: the network or GitHub hiccuped, the request itself was fine.
+#: A 404 or a permission error is not here — asking again gives the same answer.
+_TRANSIENT = re.compile(r"(?i)connection reset|timed? ?out|unexpected EOF|TLS handshake"
+                        r"|HTTP 5\d\d|HTTP 429|secondary rate limit")
+_RETRY_DELAYS = (1.0, 3.0, 9.0)
+_sleep = time.sleep
+
+
 def _gh(runner: ProcessRunner, path: str, params: Sequence[tuple[str, str]] = ()) -> Any:
     argv = ["gh", "api", "-X", "GET", path]
     for key, value in params:
         argv += ["-f", f"{key}={value}"]
     result = runner.run(argv, timeout=120)
+    for delay in _RETRY_DELAYS:
+        if result.returncode == 0 or not _TRANSIENT.search(result.stderr or ""):
+            break
+        _sleep(delay)
+        result = runner.run(argv, timeout=120)
     if result.returncode != 0:
         raise FetchError(f"gh api {path} failed: {(result.stderr or '').strip()[:300]}")
     try:
@@ -293,13 +308,87 @@ def _release_time(runner: ProcessRunner, git_dir: pathlib.Path, sha: str) -> str
     return first[0] if first else None
 
 
+def _paths(runner: ProcessRunner, repo: str, record: dict, pattern: re.Pattern[str]) -> None:
+    """Add what `wb tune` charges interventions to: the PR's changed paths, each unsigned
+    commit's paths on an agent's PR, and the inline comments of a PR with a changes-requested
+    review. Signed commits and reviews without a change request cost no call."""
+    number = record["number"]
+    record["files"] = [f.get("filename") for f in
+                       _pages(runner, f"repos/{repo}/pulls/{number}/files", limit=30)
+                       if isinstance(f.get("filename"), str)]
+    own = [c for c in record["commits"] if is_authored_here(c, number)]
+    if any(is_agent_commit(c, pattern) for c in own):
+        for c in own:
+            sha = str(c.get("sha") or "")
+            if is_agent_commit(c, pattern) or not re.fullmatch(r"[0-9a-f]{7,64}", sha):
+                continue
+            data = _gh(runner, f"repos/{repo}/commits/{sha}")
+            files = data.get("files") if isinstance(data, dict) else None
+            c["files"] = [f.get("filename") for f in files or []
+                          if isinstance(f, dict) and isinstance(f.get("filename"), str)]
+    if any(str(r.get("state")).upper() == "CHANGES_REQUESTED" for r in record["reviews"]):
+        record["review_comments"] = [{
+            "path": c.get("path"),
+            "body": str(c.get("body") or "")[:500],
+            "author_login": (c.get("user") or {}).get("login"),
+        } for c in _pages(runner, f"repos/{repo}/pulls/{number}/comments")]
+
+
+def _record(runner: ProcessRunner, repo: str, pr: dict, tags_from: pathlib.Path | None,
+            with_paths: bool, pattern: re.Pattern[str]) -> dict:
+    """One merged pull request as a rig.flow-input record (the linked issue's time is filled
+    in afterwards, once per issue)."""
+    number = pr["number"]
+    commits = _pages(runner, f"repos/{repo}/pulls/{number}/commits")
+    reviews = _pages(runner, f"repos/{repo}/pulls/{number}/reviews")
+    record = {
+        "number": number,
+        "title": pr.get("title"),
+        "url": pr.get("html_url"),
+        "head_ref": (pr.get("head") or {}).get("ref"),
+        "created_at": pr.get("created_at"),
+        "merged_at": pr.get("merged_at"),
+        "issue": linked_issue(pr.get("body")),
+        "issue_created_at": None,
+        "released_at": (_release_time(runner, tags_from, pr.get("merge_commit_sha") or "")
+                        if tags_from else None),
+        "commits": [{
+            "sha": c.get("sha"),
+            "authored_at": ((c.get("commit") or {}).get("author") or {}).get("date"),
+            "author_login": (c.get("author") or {}).get("login"),
+            "message": (c.get("commit") or {}).get("message"),
+            "parents": len(c.get("parents") or []),
+        } for c in commits],
+        "reviews": [{
+            "state": r.get("state"),
+            "submitted_at": r.get("submitted_at"),
+            "author_login": (r.get("user") or {}).get("login"),
+        } for r in reviews],
+    }
+    if with_paths:
+        _paths(runner, repo, record, pattern)
+    return record
+
+
+#: Pull requests fetched at once. Each is a handful of sequential `gh api` calls that spend
+#: their time waiting on the network, so threads are enough; eight stays well inside
+#: GitHub's secondary rate limit on concurrent requests.
+FETCH_WORKERS = 8
+
+
 def fetch(repo: str, *, since: datetime.datetime, runner: ProcessRunner = SUBPROCESS,
-          tags_from: pathlib.Path | None = None) -> list[dict]:
-    """Merged pull requests of `repo` merged at or after `since`, as rig.flow-input records."""
+          tags_from: pathlib.Path | None = None, with_paths: bool = False,
+          agent_pattern: str = DEFAULT_AGENT_PATTERN,
+          workers: int = FETCH_WORKERS) -> list[dict]:
+    """Merged pull requests of `repo` merged at or after `since`, as rig.flow-input records.
+
+    `with_paths` also records changed paths and review comments (see `_paths`), which
+    `wb tune` needs and `wb flow` does not; it costs one to a few more calls per PR.
+    Pull requests are fetched `workers` at a time; the records keep the listing's order."""
     if not _REPO.fullmatch(repo):
         raise FetchError(f"--repo must be owner/name: {repo[:100]}")
-    records: list[dict] = []
-    issue_times: dict[int, str | None] = {}
+    pattern = re.compile(agent_pattern)
+    listed: list[dict] = []
     for page in range(1, 21):
         batch = _gh(runner, f"repos/{repo}/pulls",
                     [("state", "closed"), ("sort", "updated"), ("direction", "desc"),
@@ -308,40 +397,22 @@ def fetch(repo: str, *, since: datetime.datetime, runner: ProcessRunner = SUBPRO
             break
         for pr in batch:
             merged = parse_time(pr.get("merged_at"))
-            if merged is None or merged < since:
-                continue
-            number = pr["number"]
-            commits = _pages(runner, f"repos/{repo}/pulls/{number}/commits")
-            reviews = _pages(runner, f"repos/{repo}/pulls/{number}/reviews")
-            issue = linked_issue(pr.get("body"))
-            if issue is not None and issue not in issue_times:
-                data = _gh(runner, f"repos/{repo}/issues/{issue}")
-                issue_times[issue] = data.get("created_at") if isinstance(data, dict) else None
-            records.append({
-                "number": number,
-                "title": pr.get("title"),
-                "url": pr.get("html_url"),
-                "head_ref": (pr.get("head") or {}).get("ref"),
-                "created_at": pr.get("created_at"),
-                "merged_at": pr.get("merged_at"),
-                "issue": issue,
-                "issue_created_at": issue_times.get(issue) if issue is not None else None,
-                "released_at": (_release_time(runner, tags_from, pr.get("merge_commit_sha") or "")
-                                if tags_from else None),
-                "commits": [{
-                    "sha": c.get("sha"),
-                    "authored_at": ((c.get("commit") or {}).get("author") or {}).get("date"),
-                    "author_login": (c.get("author") or {}).get("login"),
-                    "message": (c.get("commit") or {}).get("message"),
-                    "parents": len(c.get("parents") or []),
-                } for c in commits],
-                "reviews": [{
-                    "state": r.get("state"),
-                    "submitted_at": r.get("submitted_at"),
-                    "author_login": (r.get("user") or {}).get("login"),
-                } for r in reviews],
-            })
+            if merged is not None and merged >= since:
+                listed.append(pr)
         oldest = parse_time(batch[-1].get("updated_at"))
         if len(batch) < 100 or (oldest is not None and oldest < since):
             break
+
+    def issue_time(issue: int) -> str | None:
+        data = _gh(runner, f"repos/{repo}/issues/{issue}")
+        return data.get("created_at") if isinstance(data, dict) else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        records = list(pool.map(
+            lambda pr: _record(runner, repo, pr, tags_from, with_paths, pattern), listed))
+        issues = sorted({r["issue"] for r in records if r["issue"] is not None})
+        issue_times = dict(zip(issues, pool.map(issue_time, issues)))
+    for record in records:
+        if record["issue"] is not None:
+            record["issue_created_at"] = issue_times.get(record["issue"])
     return records

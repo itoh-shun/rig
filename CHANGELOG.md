@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`rig-wb wb tune`: where people keep stepping in, and which kind of fix that points to
+  (frontier-engineering principle 10).** Reads the same merged pull requests as `wb flow`,
+  charges each intervention to the module it landed in (an unsigned commit to the paths that
+  commit changed, a changes-requested review to the paths its inline comments name, the whole
+  pull request only when neither is recorded, and says so), and lists modules where it
+  happened on `--min-prs` (default 2) pull requests with candidate fixes: test and steering
+  for hand fixes, gate and steering for review push-back. CLI, MCP and permission candidates
+  are reported as not derivable from a pull request. Nothing is written but `--dump`; the fix
+  stays a person's. `flow_metrics.fetch(with_paths=True)` collects the paths and comments,
+  calling only for unsigned commits and changes-requested reviews. New schema
+  `rig.tune-candidates/v1`.
+
+### Changed
+
+- **`wb flow` and `wb tune` fetch pull requests eight at a time.** On PB-SaaS/joy-pla-one
+  (224 merged PRs in 14 days) `wb flow --repo` went from 262 s to 35 s and `wb tune --repo`
+  from 479 s to 64 s, with identical reports. Records keep the listing's order and a shared
+  linked issue is read once. A `gh api` call that failed on a dropped connection, a timeout,
+  a 5xx, a 429 or GitHub's secondary rate limit is retried after 1, 3 and 9 seconds; a 404 or
+  a permission error is not.
+
 ## [3.7.0] - 2026-12-14
 
 The frontier-engineering design brief is agreed, and stages 2–5 and 7–9 are in: rig is
