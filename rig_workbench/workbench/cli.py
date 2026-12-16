@@ -67,8 +67,8 @@ from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
 from .reporting import (cmd_audit, cmd_board, cmd_decision, cmd_flow, cmd_gates, cmd_log,
-                        cmd_operation,
-                        cmd_precheck, cmd_stats, cmd_status, cmd_summary)
+                        cmd_operation, cmd_precheck, cmd_stats, cmd_status, cmd_summary,
+                        cmd_tune)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
 from .stale_refs import cmd_stale_refs
@@ -731,6 +731,29 @@ def build_parser() -> argparse.ArgumentParser:
                         "Claude-Session:); bot authors always count")
     p.add_argument("--json", action="store_true", help="machine-readable output (rig.flow/v1)")
     p.set_defaults(func=cmd_flow)
+
+    p = sub.add_parser("tune", help="modules where people keep stepping in on agent work, and "
+                       "the kind of fix each points to (test / steering / gate); rig names where "
+                       "to look, a person writes the fix (frontier-engineering principle 10)")
+    p.add_argument("--repo", metavar="OWNER/NAME",
+                   help="fetch merged pull requests, their changed paths and review comments "
+                        "through `gh api`")
+    p.add_argument("--from", dest="input", metavar="FILE",
+                   help="read rig.flow-input/v1 records saved by `wb tune --dump`")
+    p.add_argument("--since-days", type=int, default=28,
+                   help="with --repo: pull requests merged in the last N days (default 28)")
+    p.add_argument("--dump", metavar="FILE", help="with --repo: also write the fetched records")
+    p.add_argument("--min-prs", type=int, default=2,
+                   help="list a module once interventions landed in it on this many pull "
+                        "requests (default 2)")
+    p.add_argument("--depth", type=int, default=2,
+                   help="directories that name a module when no features/ packages/ apps/ "
+                        "modules/ services/ segment does (default 2)")
+    p.add_argument("--agent-pattern",
+                   help="regex over a commit message marking it as an agent's (as `wb flow`)")
+    p.add_argument("--json", action="store_true",
+                   help="machine-readable output (rig.tune-candidates/v1)")
+    p.set_defaults(func=cmd_tune)
 
     p = sub.add_parser("audit", help="list the audit log of `accept --force` etc. (`.rig/audit.jsonl`)")
     p.add_argument("--limit", type=int, help="show only the latest N entries")

@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig precheck` / `/rig operation` / `/rig decision` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig tune` / `/rig precheck` / `/rig operation` / `/rig decision` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -624,6 +624,23 @@ python3 scripts/workbench.py flow --from <file> [--json]
 - リリース待ちは `--tags-from` に手元のクローンを渡したときだけ測る。渡さなければ未計測と表示する。
 - 「署名のないコミット」は人のコミットの上限であり、人のコミット数として言い換えない。
 - 表示の末尾の「not measured yet」を削らない。未計測を 0 として伝えない。
+
+## `/rig tune (--repo OWNER/NAME | --from FILE) [--json]`
+
+```
+python3 scripts/workbench.py tune --repo <owner/name> [--since-days N] [--min-prs N] [--depth N] [--dump <file>] [--json]
+python3 scripts/workbench.py tune --from <file> [--json]
+```
+
+`wb flow` と同じ介入（エージェントの PR 上の署名のないコミット、変更要求のレビュー）を、変更したパスでモジュールに振り分け、
+`--min-prs`（既定 2）件以上の PR で繰り返したモジュールを挙げる。原則 10 の「同じことを防ぐにはどうするか」の手がかりである。
+
+- 振り分けは、署名のないコミットはそのコミットが変えたパス、変更要求はインラインコメントのパスで行う。どちらも無いときは PR 全体のパスに振り、`attribution: pull_request` と表示する。
+- モジュールは `features/`・`packages/`・`apps/`・`modules/`・`services/` の直下のディレクトリ、無ければ先頭から `--depth` 階層。
+- 直す場所の候補は、署名のないコミットなら test と steering、変更要求なら gate と steering。人がテストだけを直していたときは test を出さない。
+- CLI・MCP・権限の候補は PR から導けないので `not_derived` に出す。省かない。
+- rig は場所と候補を出すだけで、直す作業はしない。対策を作るのは人である（`decides`）。
+- `--repo` は `gh api` で PR ごとに変更パス、署名のないコミットごとにそのパス、変更要求がある PR だけインラインコメントを読む。`--dump` で保存した記録は `--from` で通信せずに読み直せる。
 
 ## `/rig precheck [--base REF] [--json]`
 

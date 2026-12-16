@@ -200,6 +200,44 @@ def test_fetch_keeps_only_pull_requests_merged_inside_the_window():
     assert all(c[:4] == ["gh", "api", "-X", "GET"] or c[0] == "git" for c in runner.calls)
 
 
+def test_concurrent_fetch_keeps_the_listing_order_and_reads_a_shared_issue_once():
+    table = {"repos/o/r/pulls": [
+        {"number": n, "body": "Refs #2", "created_at": "2026-12-10T01:00:00Z",
+         "merged_at": "2026-12-10T02:00:00Z", "updated_at": "2026-12-10T02:00:00Z"}
+        for n in range(20, 0, -1)],
+        "repos/o/r/issues/2": {"created_at": "2026-12-09T00:00:00Z"}}
+    runner = FakeRunner(table)
+    since = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc)
+    records = fm.fetch("o/r", since=since, runner=runner, workers=6)
+    assert [r["number"] for r in records] == list(range(20, 0, -1))
+    assert {r["issue_created_at"] for r in records} == {"2026-12-09T00:00:00Z"}
+    assert sum(1 for c in runner.calls if c[4] == "repos/o/r/issues/2") == 1
+
+
+class FlakyRunner:
+    """Fails each path's first call with `stderr`, then answers like FakeRunner."""
+
+    def __init__(self, table, stderr):
+        self.inner, self.stderr, self.seen = FakeRunner(table), stderr, set()
+
+    def run(self, argv, **kw):
+        if argv[4] not in self.seen:
+            self.seen.add(argv[4])
+            return subprocess.CompletedProcess(argv, 1, "", self.stderr)
+        return self.inner.run(argv, **kw)
+
+
+def test_a_dropped_connection_is_retried_and_a_not_found_is_not(monkeypatch):
+    slept: list[float] = []
+    monkeypatch.setattr(fm, "_sleep", slept.append)
+    since = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc)
+    reset = FlakyRunner(_gh_table(), "read tcp: connection reset by peer")
+    assert [r["number"] for r in fm.fetch("o/r", since=since, runner=reset)] == [5]
+    assert slept and set(slept) == {1.0}
+    with pytest.raises(fm.FetchError, match="HTTP 404"):
+        fm.fetch("o/r", since=since, runner=FlakyRunner(_gh_table(), "HTTP 404: Not Found"))
+
+
 @pytest.mark.parametrize("repo", ["o", "o/r/x", "-o/r", "o/r;rm"])
 def test_fetch_refuses_anything_but_owner_slash_name(repo):
     with pytest.raises(fm.FetchError):

@@ -707,6 +707,32 @@ def test_group2_wb_decision_answers_in_rig_decision_request_and_inbox_v1(
     assert inbox["blocked_queue_items"] == ["1"]
 
 
+def test_group2_wb_tune_reads_rig_flow_input_v1_and_answers_in_rig_tune_candidates_v1(
+        task, rig_cli_json, tmp_path):
+    """The same saved records `wb flow` reads. `not_derived` and `decides` are contract: a
+    list of candidates that did not say what it could not see, or who writes the fix, would
+    read as a diagnosis."""
+    repo, _ = task
+    signed = {"authored_at": "2026-12-02T00:00:00Z", "author_login": "a",
+              "message": "feat\n\nClaude-Session: x", "parents": 1}
+    by_hand = {"authored_at": "2026-12-02T00:30:00Z", "author_login": "a",
+               "message": "fix: by hand", "parents": 1, "files": ["src/app/x.py"]}
+    saved = write_json(tmp_path / "tune.json", {
+        "schema": "rig.flow-input/v1",
+        "pull_requests": [{
+            "number": n, "created_at": "2026-12-02T02:00:00Z",
+            "merged_at": "2026-12-02T06:00:00Z", "files": ["src/app/x.py"],
+            "commits": [signed, by_hand], "reviews": []} for n in (1, 2)]})
+    payload = rig_cli_json("wb", "tune", "--from", saved, "--json", cwd=repo,
+                           expect_returncode=0)
+    assert_document(
+        payload, schema="rig.tune-candidates/v1",
+        required={"schema", "source", "pull_requests", "min_prs", "candidates",
+                  "unattributed_interventions", "paths_recorded", "not_derived", "decides"},
+        what="`wb tune --json`")
+    assert payload["candidates"][0]["module"] == "src/app"
+
+
 def test_group2_wb_precheck_answers_in_rig_precheck_v1_with_no_rig_task(
         rig_git_repo, rig_cli_json):
     """No task is created and nothing is required under `.rig/`: the agent calling this is

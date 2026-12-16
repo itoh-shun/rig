@@ -14,7 +14,7 @@ from ..govern.policy import EffectivePolicy, PolicyError, effective_policy
 from ..ports import Clock, FileStore, Presenter, ProcessRunner
 from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
 from ..orchestrate import decisions
-from . import flow_metrics, human_summary, precheck
+from . import flow_metrics, human_summary, precheck, tune_candidates
 from .contract import build as contract_build
 from .progress import from_state as progress_from_state
 from .progress import next_action
@@ -636,10 +636,9 @@ def cmd_stats(args: argparse.Namespace) -> None:
 
 # ── wb flow (core in flow_metrics) ─────────────────────────────────────────────────────────────────────────────────
 
-def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
-             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
-             clock: Clock = SYSTEM_CLOCK) -> None:
-    """`wb flow`: lead-time breakdown and human interventions over merged pull requests."""
+def _pull_request_records(args: argparse.Namespace, runner: ProcessRunner, files: FileStore,
+                         clock: Clock, *, with_paths: bool) -> tuple[list, dict, str]:
+    """The merged pull requests `wb flow` and `wb tune` read: fetched, or saved by `--dump`."""
     if bool(args.repo) == bool(args.input):
         die("give exactly one of --repo owner/name (fetch through gh) or --from FILE")
     if args.since_days < 1:
@@ -657,21 +656,45 @@ def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
         prs = data.get("pull_requests") if isinstance(data, dict) else data
         if not isinstance(prs, list):
             die(f"--from: expected {flow_metrics.INPUT_SCHEMA} (an object with pull_requests, or a list)")
-        source = {"input": args.input}
-    else:
-        since = clock.now() - datetime.timedelta(days=args.since_days)
-        try:
-            prs = flow_metrics.fetch(args.repo, since=since, runner=runner,
-                        tags_from=pathlib.Path(args.tags_from) if args.tags_from else None)
-        except flow_metrics.FetchError as exc:
-            die(str(exc))
-        source = {"repo": args.repo, "since_days": args.since_days}
-        if args.dump:
-            files.write_text(pathlib.Path(args.dump), json.dumps(
-                {"schema": flow_metrics.INPUT_SCHEMA, "source": source, "pull_requests": prs},
-                ensure_ascii=False, indent=2) + "\n")
+        return prs, {"input": args.input}, pattern
+    since = clock.now() - datetime.timedelta(days=args.since_days)
+    tags_from = getattr(args, "tags_from", None)
+    try:
+        prs = flow_metrics.fetch(args.repo, since=since, runner=runner,
+                                 tags_from=pathlib.Path(tags_from) if tags_from else None,
+                                 with_paths=with_paths, agent_pattern=pattern)
+    except flow_metrics.FetchError as exc:
+        die(str(exc))
+    source = {"repo": args.repo, "since_days": args.since_days}
+    if args.dump:
+        files.write_text(pathlib.Path(args.dump), json.dumps(
+            {"schema": flow_metrics.INPUT_SCHEMA, "source": source, "pull_requests": prs},
+            ensure_ascii=False, indent=2) + "\n")
+    return prs, source, pattern
+
+
+def cmd_flow(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
+             clock: Clock = SYSTEM_CLOCK) -> None:
+    """`wb flow`: lead-time breakdown and human interventions over merged pull requests."""
+    prs, source, pattern = _pull_request_records(args, runner, files, clock, with_paths=False)
     report = flow_metrics.build_report(prs, agent_pattern=pattern, source=source)
     out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json else flow_metrics.render_human(report))
+
+
+# ── wb tune (core in tune_candidates) ────────────────────────────────────────────────────
+
+def cmd_tune(args: argparse.Namespace, out: Presenter = CONSOLE, *,
+             runner: ProcessRunner = SUBPROCESS, files: FileStore = LOCAL_FILES,
+             clock: Clock = SYSTEM_CLOCK) -> None:
+    """`wb tune`: modules where interventions recur, and the kind of fix each points to."""
+    if args.min_prs < 1 or args.depth < 1:
+        die("--min-prs and --depth must be 1 or more")
+    prs, source, pattern = _pull_request_records(args, runner, files, clock, with_paths=True)
+    report = tune_candidates.build_report(prs, agent_pattern=pattern, min_prs=args.min_prs,
+                                          depth=args.depth, source=source)
+    out.out(json.dumps(report, ensure_ascii=False, indent=2) if args.json
+            else tune_candidates.render_human(report))
 
 
 # ── wb precheck (the sensors live in precheck) ───────────────────────────────────────────
