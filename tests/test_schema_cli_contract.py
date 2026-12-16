@@ -685,6 +685,28 @@ def test_group2_wb_flow_reads_rig_flow_input_v1_and_answers_in_rig_flow_v1(
     assert payload["by_producer"]["agent"]["pull_requests"] == 1
 
 
+def test_group2_wb_decision_answers_in_rig_decision_request_and_inbox_v1(
+        rig_git_repo, rig_cli_json):
+    """A raised request comes back as `rig.decision-request/v1` and the inbox as
+    `rig.decision-inbox/v1`. `decides` and `blocked_queue_items` are contract: an inbox that
+    hid which work it holds, or who answers, would read as a to-do list."""
+    raised = rig_cli_json("wb", "decision", "raise", "--question", "q", "--option", "A=a",
+                          "--option", "B=b", "--recommend", "A", "--class", "direction",
+                          "--blocks-queue", "1", "--json", cwd=rig_git_repo, expect_returncode=0)
+    assert_document(raised, schema="rig.decision-request/v1",
+                    required={"schema", "id", "question", "options", "recommended", "class",
+                              "status", "blocks_queue"},
+                    what="`wb decision raise --json`")
+    assert raised["status"] == "open"
+    inbox = rig_cli_json("wb", "decision", "list", "--json", cwd=rig_git_repo,
+                         expect_returncode=0)
+    assert_document(inbox, schema="rig.decision-inbox/v1",
+                    required={"schema", "counts", "items", "blocked_queue_items", "problems",
+                              "decides"},
+                    what="`wb decision list --json`")
+    assert inbox["blocked_queue_items"] == ["1"]
+
+
 def test_group2_wb_precheck_answers_in_rig_precheck_v1_with_no_rig_task(
         rig_git_repo, rig_cli_json):
     """No task is created and nothing is required under `.rig/`: the agent calling this is
