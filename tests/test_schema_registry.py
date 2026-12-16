@@ -96,6 +96,7 @@ FROZEN_SCHEMA_IDS = {
     "rig.flow/v1",
     "rig.gates/v1",
     "rig.intent-contract/v1",
+    "rig.issue-candidates/v1",
     "rig.knowledge-candidate-assessment/v1",
     "rig.knowledge-candidate-evidence/v1",
     "rig.knowledge-candidate/v1",

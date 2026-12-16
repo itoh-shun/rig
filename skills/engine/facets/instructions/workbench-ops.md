@@ -1,6 +1,6 @@
 # instruction: workbench-ops
 
-**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig tune` / `/rig precheck` / `/rig operation` / `/rig decision` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
+**`/rig status` / `/rig diff` / `/rig accept` / `/rig confidence` / `/rig discard` / `/rig log` / `/rig board` / `/rig cockpit` / `/rig stats` / `/rig review` / `/rig note` / `/rig gc` / `/rig audit` / `/rig scan-secrets` / `/rig scan-injection` / `/rig scan-ja-prose` / `/rig digest` / `/rig context` / `/rig stream-checks` / `/rig stale-refs` / `/rig scan-destructive` / `/rig scan-anchors` / `/rig instincts` / `/rig gates` / `/rig receipt` / `/rig import` / `/rig contract` / `/rig intent` / `/rig intent-derive` / `/rig assurance-target` / `/rig assurance-derive` / `/rig synthesise` / `/rig dev-loop` / `/rig route-team` / `/rig budget-plan` / `/rig provenance` / `/rig expected-outcome` / `/rig effectiveness` / `/rig flow` / `/rig tune` / `/rig issue-candidates` / `/rig precheck` / `/rig operation` / `/rig decision` / `/rig summary` / `/rig knowledge-candidate` / `/rig compose-options` / `/rig change-graph` / `/rig anomaly-trigger`**
 
 上に挙げたサブコマンドの手順。実体は全て `scripts/workbench.py`（`patterns/isolated-worktree` 参照）への薄い委譲で、本ファイルは**表示の整形と安全確認の追加**だけを担う。判定・状態管理をここで再実装しない（§8 Native-first）。
 
@@ -641,6 +641,19 @@ python3 scripts/workbench.py tune --from <file> [--json]
 - CLI・MCP・権限の候補は PR から導けないので `not_derived` に出す。省かない。
 - rig は場所と候補を出すだけで、直す作業はしない。対策を作るのは人である（`decides`）。
 - `--repo` は `gh api` で PR ごとに変更パス、署名のないコミットごとにそのパス、変更要求がある PR だけインラインコメントを読む。`--dump` で保存した記録は `--from` で通信せずに読み直せる。
+
+## `/rig issue-candidates [--tune FILE] [--repo OWNER/NAME] [--json]`
+
+```
+python3 scripts/workbench.py issue-candidates [--tune <wb tune --json の出力>] [--repo <owner/name>] [--path <dir>] [--min-markers N] [--no-markers] [--no-incidents] [--json]
+```
+
+`issue-supply` recipe の collect step が使う。Issue の下書きの材料を決定的に集める。
+
+- 材料は 3 つ。`--tune` の候補（介入が繰り返すモジュール）、`record-outcome` で incident と記録され修正が結び付いていない task、Issue 番号を含まない TODO/FIXME/HACK/XXX（モジュールごとに `--min-markers` 件以上）。
+- `--repo` を付けたときだけ、開いている Issue を `gh api` で読む。本文に `rig-issue-candidate: <key>` があれば `duplicate`、3 階層以上の場所か task id がパスとして出てくれば `related`（同じ場所の Issue。重複とは限らない）。広い場所はキーだけで照合し、`compared_by` に示す。付けなければすべて `unchecked` と表示し、新規とは言わない。
+- lint・既定ブランチの CI・依存の脆弱性情報は集めない（`not_collected`）。
+- Issue は作らない。起票は人が決める。
 
 ## `/rig precheck [--base REF] [--json]`
 

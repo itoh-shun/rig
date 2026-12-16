@@ -67,8 +67,8 @@ from .instincts import (_INSTINCT_CONFIDENCE_THRESHOLD, _INSTINCT_DECAY_DAYS,
                         cmd_instincts)
 from .lifecycle import cmd_gate, cmd_new, cmd_note, cmd_review, cmd_step
 from .reporting import (cmd_audit, cmd_board, cmd_decision, cmd_flow, cmd_gates, cmd_log,
-                        cmd_operation, cmd_precheck, cmd_stats, cmd_status, cmd_summary,
-                        cmd_tune)
+                        cmd_issue_candidates, cmd_operation, cmd_precheck, cmd_stats,
+                        cmd_status, cmd_summary, cmd_tune)
 from .ja_prose import cmd_scan_ja_prose
 from .secrets import cmd_scan_secrets
 from .stale_refs import cmd_stale_refs
@@ -754,6 +754,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true",
                    help="machine-readable output (rig.tune-candidates/v1)")
     p.set_defaults(func=cmd_tune)
+
+    p = sub.add_parser("issue-candidates", help="collect evidence for issue drafts (wb tune "
+                       "report, unfixed incidents, TODO/FIXME with no issue) and mark what open "
+                       "issues already cover; files nothing (the issue-supply recipe drafts, a "
+                       "person adopts)")
+    p.add_argument("--tune", metavar="FILE", help="a `wb tune --json` report (rig.tune-candidates/v1)")
+    p.add_argument("--repo", metavar="OWNER/NAME",
+                   help="compare with this repository's open issues through `gh api`; without "
+                        "it every candidate is reported unchecked")
+    p.add_argument("--path", metavar="DIR", help="the working tree to scan for markers (default: .)")
+    p.add_argument("--min-markers", type=int, default=3,
+                   help="markers a module needs to become a candidate (default 3)")
+    p.add_argument("--no-markers", action="store_true", help="skip the TODO/FIXME scan")
+    p.add_argument("--no-incidents", action="store_true",
+                   help="skip incidents recorded with `record-outcome`")
+    p.add_argument("--json", action="store_true",
+                   help="machine-readable output (rig.issue-candidates/v1)")
+    p.set_defaults(func=cmd_issue_candidates)
 
     p = sub.add_parser("audit", help="list the audit log of `accept --force` etc. (`.rig/audit.jsonl`)")
     p.add_argument("--limit", type=int, help="show only the latest N entries")
