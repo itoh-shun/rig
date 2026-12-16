@@ -1436,6 +1436,7 @@ pack のバイトを著者に結びつけるものは、もう何もありませ
 - [`docs/v3-architecture-design-brief.ja.md`](./docs/v3-architecture-design-brief.ja.md) — V3 アーキテクチャ設計ブリーフ。合意済みの内部再構成（能力レジストリ・ポート化・来歴の型付け）と移行順序
 - [`docs/t3-code.ja.md`](./docs/t3-code.ja.md) — T3 Code で rig を使う手順。作業中の `rig-wb wb precheck`、Claude と Codex への読み取り専用の `rig-mcp`、PR の `import` と `contract`、`wb flow` による計測
 - [`docs/frontier-engineering-principles.ja.md`](./docs/frontier-engineering-principles.ja.md) — フロンティアエンジニアリングの 10 原則と rig。原則ごとに、出典の要旨・rig の受け持ち・今の状態
+- [`docs/frontier-engineering-guide.ja.md`](./docs/frontier-engineering-guide.ja.md) — フロンティアエンジニアリングの手引き。Issue の補充・queue での並列実装・判断の受け箱・受け入れ・flow・tune を 1 周の運用として回す手順
 - [`docs/frontier-engineering-design-brief.ja.md`](./docs/frontier-engineering-design-brief.ja.md) — フロンティアエンジニアリング設計ブリーフ（提案・未合意）。Kiro の 10 原則に合わせ、実行は T3 Code に任せ、rig は作業中の検証・受け入れの判定・境界の層に絞る方針・比較試行・段取り
 - [`docs/facet-order-measurement-plan.ja.md`](./docs/facet-order-measurement-plan.ja.md) — facet 配置順が効くのかを `/rig:drill` で測る計画。アーム・ベンチ既存の検出力法から導いたサンプルサイズ・事前宣言した帰無結果・実行を塞いでいるもの
 - [README.md](./README.md) — English version

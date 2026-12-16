@@ -4,6 +4,7 @@
 各原則について、出典の要旨、rig が受け持つこと、今の状態を並べる。
 原則をどう rig に落とし込むかの計画は [設計ブリーフ](./frontier-engineering-design-brief.ja.md) に置き、
 この文書は長く参照する原則の側を受け持つ。
+原則を rig の道具で毎週の運用にする手順は [フロンティアエンジニアリングの手引き](./frontier-engineering-guide.ja.md) にある。
 
 - 出典（英語）: <https://kiro.dev/topics/frontier-engineering/>
 - 日本語訳: <https://qiita.com/moritalous/items/7f54ecb724b014d99118>（2026-12-03）
