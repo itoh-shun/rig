@@ -23,6 +23,9 @@ def add_context_arguments(parser: argparse.ArgumentParser) -> None:
                         help="route without an implementation worktree")
     parser.add_argument("--implementation-type", choices=("feature", "bugfix"),
                         help="for test work: classify the implementation route")
+    parser.add_argument("--light", action="store_true",
+                        help="the change is small and low-risk: use the light bugfix/feature "
+                             "flow (fewer steps and reviewers, same gate)")
 
 
 def route_context(args: argparse.Namespace) -> dict:
@@ -33,6 +36,7 @@ def route_context(args: argparse.Namespace) -> dict:
         "diff": getattr(args, "diff", None),
         "read_only": getattr(args, "read_only", False),
         "implementation_type": getattr(args, "implementation_type", None),
+        "light": getattr(args, "light", False),
     }
 
 

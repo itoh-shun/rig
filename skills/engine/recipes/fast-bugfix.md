@@ -1,6 +1,6 @@
 ---
 name: fast-bugfix
-description: 小粒バグ修正向けの軽量フロー（implement→test→acceptance）。素の Codex/Claude に近い速度で、最小限の gate と漏れ検出だけ残す。
+description: Python プロジェクトの小粒バグ修正向けの軽量フロー（implement→test→acceptance）。素の Codex/Claude に近い速度で、最小限の gate と漏れ検出だけ残す。
 scope: shipped
 autonomy: interactive
 steps:
@@ -43,6 +43,9 @@ steps:
 # fast-bugfix
 
 ## 使う場面
+
+`*.py` の差分と pytest を step の検査にしているので **Python プロジェクト専用**。ほかの言語や、
+独立レビューを残したいときは `light-bugfix` を使う。
 
 既に問題が小さく、再現手順や設計が入力から十分に明らかなバグ修正。`bugfix` の
 `inspect` / `reproduce` / `plan` / `review-diff` を省略し、素の LLM に近い速度で

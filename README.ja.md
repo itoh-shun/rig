@@ -387,6 +387,7 @@ Core commands は既定の安全フローそのもの：タスクを振り分け
 | recipe | 内容 |
 |---|---|
 | `bugfix` / `feature` / `refactor` / `documentation` | workbench の既定4本 — inspect → … → acceptance |
+| `light-bugfix` / `light-feature` | 小さく低リスクな変更向け。gate は同じまま、step を減らしレビュアーを1〜2人に絞る（`rig-wb wb route --type bugfix --light`）。`/rig:go` が自分で選ぶのは、変更が明らかに小さく、認証・決済・個人情報・データ削除・migration・公開API・依存関係に触れないときだけ |
 | `review-only` | 現在の変更を3観点で並列レビュー |
 | `pr-review` | 既存 PR のレビュー（GitHub MCP 取得） |
 | `debug` | 原因調査重視（reproduce→isolate→implement→verify） |
@@ -999,7 +1000,7 @@ cd /path/to/rig && claude --plugin-dir .   # 編集後の再読み込み: /reloa
 | `--verify-findings` | REJECT 根拠を独立した `finding-verifier` で敵対的検証 |
 | `--global` | `--list`/`--validate` を全 tier 横断に拡大 |
 
-ブリックの完全な一覧は [`skills/engine/BRICKS.md`](./skills/engine/BRICKS.md) §2 が正本。flag 一覧は [`skills/engine/SKILL.md`](./skills/engine/SKILL.md) §3 が正本。README には複製しない＝`--validate` が守る目録ドリフト防止の原則。
+ブリックの完全な一覧は [`skills/engine/BRICKS.md`](./skills/engine/BRICKS.md) §2 が正本。flag 一覧は [`skills/engine/FLAGS.md`](./skills/engine/FLAGS.md) が正本。README には複製しない＝`--validate` が守る目録ドリフト防止の原則。
 
 ### Codex skill として使う
 

@@ -48,6 +48,8 @@ _ROUTE_CONTEXT = (
     Flag(name="--read-only", type="bool", help="route without an implementation worktree"),
     Flag(name="--implementation-type", type="choice", choices=("feature", "bugfix"),
          help="for test work, which implementation route the tests are written against"),
+    Flag(name="--light", type="bool",
+         help="the change is small and low-risk: use the light bugfix/feature flow"),
 )
 
 #: `die()` reached this command: nothing was judged.

@@ -54,6 +54,15 @@
   Nothing is filed. New schema `rig.issue-candidates/v1`; new output contract `issue-draft`.
   It is a periodic backlog step, not part of the everyday development flow.
 
+- **A light flow for small, low-risk changes: `light-bugfix`, `light-feature` and `--light`.**
+  The default `bugfix` and `feature` run all seven and nine steps and four parallel reviewers at
+  any size, a five-line fix included. `rig-wb wb route|new --type bugfix|feature --light` picks a
+  four-step flow with one reviewer, or a six-step flow with two. Isolation, the machine sensors
+  and what `accept` requires are unchanged, and so is the default route. `/rig:go` passes
+  `--light` itself only when the change is clearly small (size S) and touches no auth, payment,
+  personal data, deletion, migration, public API or dependency; otherwise, and when in doubt, it
+  runs the full flow. `--light` with another task type or with `--recipe` is refused.
+
 ### Changed
 
 - **`wb flow` and `wb tune` fetch pull requests eight at a time.** On PB-SaaS/joy-pla-one
@@ -62,6 +71,15 @@
   linked issue is read once. A `gh api` call that failed on a dropped connection, a timeout,
   a 5xx, a 429 or GitHub's secondary rate limit is retried after 1, 3 and 9 seconds; a 404 or
   a permission error is not.
+
+- **Every `/rig:go` loads 50 KB instead of 79 KB of instructions.** The two documents read whole
+  each time, `commands/go.md` and `skills/engine/SKILL.md`, went from 23.8 KB to 11.6 KB and from
+  55.7 KB to 38.4 KB. The subcommand details moved to `WORKBENCH-COMMANDS.md`, the flag list to
+  `FLAGS.md` and §7 (capture) to `CAPTURE.md`, all under `skills/engine/` and read when needed;
+  nothing was dropped, and the rules that hold without reading them (no capture without approval,
+  what `--autonomous` does not lift) stay in `SKILL.md`. A test holds both documents to a budget.
+- **`fast-bugfix` says it is for Python projects.** Its checks have always required a `*.py` diff
+  and pytest. The checks are unchanged; `light-bugfix` covers other languages.
 
 ## [3.7.0] - 2026-12-14
 

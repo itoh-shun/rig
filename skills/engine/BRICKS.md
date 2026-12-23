@@ -25,7 +25,7 @@ fallback する。明示 Orca は fallback せず拒否する。runtime は prov
 | **knowledge facet** | subagent prompt に注入する知識層ブリック | `facets/knowledge/orchestration-patterns` `facets/knowledge/harness-engineering` `facets/knowledge/quality-operating-system`（組織で品質を担保する観点＝個人ハーネスを組織に載せると壊れる4点と、一級概念化で直る6概念） `facets/knowledge/_layer` |
 | **wiki**（shipped tier・persona が `inject:` で参照） | 観点カタログの正準ページ（`_wiki` スキーマ・`sources`/`reviewed_at` 必須） | `facets/knowledge/wiki/{loop-engineering,appsec-checklist,injection-patterns,migration-expand-contract,performance-pitfalls,observability-golden-signals,api-compat-semver,license-compat-basics}` |
 | **pattern**（制御フロー） | step の実行制御テンプレ | `patterns/parallel-fanout` `patterns/review-gate` `patterns/structured-report` `patterns/serial` `patterns/autonomous-loop` `patterns/monitor` `patterns/workflow-backend` `patterns/acceptance-gate` `patterns/failure-taxonomy` |
-| **recipe**（step の束） | step＋pattern＋facet を固定したテンプレ workflow | `recipes/review-only` `recipes/release-flow` `recipes/design-first` `recipes/hotfix` `recipes/debug` `recipes/fast-bugfix` `recipes/max-bugfix` `recipes/adaptive-bugfix` `recipes/adversarial-review`（dev-core。pack 追加分は下記） |
+| **recipe**（step の束） | step＋pattern＋facet を固定したテンプレ workflow | `recipes/review-only` `recipes/release-flow` `recipes/design-first` `recipes/hotfix` `recipes/debug` `recipes/light-bugfix` `recipes/light-feature` `recipes/fast-bugfix` `recipes/max-bugfix` `recipes/adaptive-bugfix` `recipes/adversarial-review`（dev-core。pack 追加分は下記） |
 | **manifest** | プロジェクト設定・既定値テンプレ | `manifests/_template` |
 | **step** | フローの単位。instruction facet として library 化済み | intake / design / implement / verify / visual-verify / pr / merge（parallel-review を含む全 8 件） |
 
@@ -107,8 +107,10 @@ command asset は install だけでホストの slash command に自動登録さ
 
 | 知りたいこと | 読む先 |
 |---|---|
-| 起動文字列の解釈（flag 一覧） | `SKILL.md` §3 |
+| 起動文字列の解釈（flag 一覧） | `FLAGS.md` |
 | recipe frontmatter キーの正規定義 | `RECIPE-SCHEMA.md` |
 | 解決順（manifest＋recipe＋flag＋size-aware 既定） | `RESOLVE.md` |
 | ハーネス合成（facet 配置順・知識層の注入・persona tier） | `COMPOSE.md` |
+| RUN 後の学びの提案と記録（capture） | `CAPTURE.md` |
+| `/rig:go` のサブコマンドの引数と意味 | `WORKBENCH-COMMANDS.md` |
 | 各 pack が何をするかの詳細説明 | `PACKS.md` |

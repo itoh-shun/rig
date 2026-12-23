@@ -17,9 +17,9 @@ from ..workbench.capabilities import resolve_task_route
 SCHEMA = "rig.compose-options/v1"
 AXES = ("recipe", "step", "gate", "backend", "mode")
 _RECIPE_ALTERNATIVES = {
-    "bugfix": ("bugfix", "fast-bugfix", "max-bugfix"),
+    "bugfix": ("bugfix", "light-bugfix", "fast-bugfix", "max-bugfix"),
     "performance": ("bugfix", "fast-bugfix", "max-bugfix"),
-    "feature": ("feature", "design-first", "release-flow"),
+    "feature": ("feature", "light-feature", "design-first", "release-flow"),
     "review": ("review-only", "adversarial-review"),
     "security_review": ("review-only", "adversarial-review"),
     "release_support": ("release-flow", "hotfix"),

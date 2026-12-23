@@ -350,8 +350,8 @@ wiki ページ（`~/.claude/rig/knowledge/wiki/` ＋ `<repo>/.claude/rig/knowled
 - `--validate --global` 時は ⑦-a と同様に project / user 両層の `accumulated/` を走査する。
 
 ```
-[WARN] accumulated/pitfall-jwt.md: 必須セクション `## 何が起きたか` が見つかりません（SKILL.md §7.2）。
-[WARN] accumulated/pitfall-jwt.md: 必須セクション `## 次回への示唆` が見つかりません（SKILL.md §7.2）。
+[WARN] accumulated/pitfall-jwt.md: 必須セクション `## 何が起きたか` が見つかりません（CAPTURE.md §7.2）。
+[WARN] accumulated/pitfall-jwt.md: 必須セクション `## 次回への示唆` が見つかりません（CAPTURE.md §7.2）。
 ```
 
 > **⑥ ai-quirks との対称性**：⑥ が user 層の ai-quirks ペア整合を保護するのと同様に、⑦ は project 層の accumulated/ 知識パイプラインの整合を保護する。COMPOSE フェーズ（§5）で accumulated/ の本文が Knowledge 位置に注入されるため、frontmatter が壊れたファイルは「分類不明のゴミ知識」として注入されうる。

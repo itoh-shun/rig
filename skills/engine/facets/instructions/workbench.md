@@ -74,7 +74,8 @@ rig-wb wb route --type <task_type> --json
 
 remote PR、既存 diff の有無、test の read-only / implementation 分岐、または明示 recipe
 がある場合はそれぞれ `--remote-pr`、`--has-diff`（または `--diff <path-or-text>`）、`--read-only`、
-`--implementation-type feature|bugfix`、`--recipe <name>` を渡す。このコマンドは pack を
+`--implementation-type feature|bugfix`、`--recipe <name>` を渡す。小さく低リスクな
+`bugfix` / `feature` には `--light` を渡す（下記）。このコマンドは pack を
 自動 install せず、network・trust 承認・状態書き込みも行わない。`stopped` /
 `trust_required` は実行不可、`degraded` は `reason` と canonical catalog 由来の `hint` を
 そのまま表示してから fallback を使う。
@@ -84,6 +85,19 @@ route JSON の `recipe`、`status`、`degraded`、`reason`、`capability`、`tie
 確定後の step / verifier 構成にだけ使い、recipe を散文で再選択しない。明示 recipe も同じ
 authority で存在・provenance・trust を検証し、見つからない場合や未信頼 shadow が勝つ場合は
 task を作らず停止する。
+
+**`--light` の判断。** 標準の `bugfix` / `feature` は変更の大きさによらず全 step と 4 人のレビューを
+回す。次を**すべて**満たすときだけ `--light` を渡し、`light-bugfix` / `light-feature` に送る。
+隔離・機械センサー・accept の条件は変わらない。
+
+- 直す場所と完了条件がはっきりしていて、見込みの変更が size S（既定 100 行以下）に収まる。
+- 認証・認可、決済、個人情報、データの削除、DB migration、公開 API、依存関係に触れない。
+  manifest の `production_impact` にも該当しない。
+- ユーザーが厳しく・念入りにと求めていない。
+
+迷ったら渡さない。ユーザーが「軽く」と言っても、2 つ目の条件に反するなら理由を 1 行で伝えて標準で
+進める。`--recipe` とは併用できない。作業中に条件から外れたら、軽量版を続けず標準でやり直すことを
+提案する。
 
 ### ③ 隔離 worktree での実行
 
@@ -180,7 +194,7 @@ task_type: <type> | recipe: <name> | gate: <passed|passed_with_warnings|failed|s
   /rig discard <task_id>  — worktree を破棄する
 ```
 
-capture 提案（SKILL.md §7）は workbench RUN でも同様に適用する（承認必須・`--capture` 明示時のみ省略）。
+capture 提案（SKILL.md §7・`CAPTURE.md`）は workbench RUN でも同様に適用する（承認必須・`--capture` 明示時のみ省略）。
 
 ## 安全側に倒すケース（accept を止める）
 

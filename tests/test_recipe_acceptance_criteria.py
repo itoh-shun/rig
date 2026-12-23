@@ -31,7 +31,7 @@ ALL_RECIPES = sorted(RECIPES.glob("*.md"))
 #: were spelling criterion ids and nothing was checking them.
 _RECIPES_USING_CRITERION_IDS = (
     "bugfix", "fast-bugfix", "adaptive-bugfix", "max-bugfix",
-    "feature", "refactor", "documentation",
+    "feature", "refactor", "documentation", "light-bugfix", "light-feature",
 )
 
 KNOWN = {criterion for preset in GATE_PRESETS.values() for criterion in preset}
@@ -265,6 +265,7 @@ _ID_FORM_ROUTES = [
     ("bugfix", "bugfix"), ("fast-bugfix", "bugfix"), ("adaptive-bugfix", "bugfix"),
     ("max-bugfix", "bugfix"), ("feature", "feature"), ("refactor", "refactor"),
     ("documentation", "documentation"),
+    ("light-bugfix", "bugfix"), ("light-feature", "feature"),
 ]
 
 

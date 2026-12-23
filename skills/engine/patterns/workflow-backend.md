@@ -78,4 +78,4 @@ COMPOSE 済みのハーネスを workflow バックエンドで実行する際�
 - `patterns/parallel-fanout` — manual バックエンドでの並列 dispatch
 - `patterns/review-gate` — 集約・着手判断（manual / workflow 共通ロジック）
 - SKILL.md §6 RUN（context-minimal ハードルール）
-- SKILL.md §3 PARSE（flag 一覧の `--workflow` 行）
+- FLAGS.md（flag 一覧の `--workflow` 行）

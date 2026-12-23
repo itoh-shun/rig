@@ -366,7 +366,7 @@ def test_the_document_before_470_was_fixed_is_refused_rather_than_passed():
 
 # ── the stubs SKILL.md kept point at the files that hold the sections ────────
 #: Each section SKILL.md defers, as (its heading in SKILL.md, the file that holds it). SKILL.md
-#: is read whole on every activation, so §2, §3.5, §4 and §5 live in their own files and it
+#: is read whole on every activation, so §2, the flag list, §3.5, §4, §5 and §7 live in their own files and it
 #: keeps a heading, a one-line summary and the reference. §2's file is asked of `catalog.py`
 #: rather than written out, because that is the one this module's other tests already read.
 DEFERRED_SECTIONS = (
@@ -374,6 +374,8 @@ DEFERRED_SECTIONS = (
     ("## 3.5. Recipe スキーマ（正規定義）", "RECIPE-SCHEMA.md"),
     ("## 4. RESOLVE — 解決順（manifest＋recipe＋flag＋size-aware 既定）", "RESOLVE.md"),
     ("## 5. COMPOSE — ハーネス合成", "COMPOSE.md"),
+    ("### flag 一覧", "FLAGS.md"),
+    ("## 7. 知識層への蓄積（capture）— RUN 後の学習サイクル", "CAPTURE.md"),
 )
 
 

@@ -47,7 +47,7 @@ def check_accumulated(accumulated_dir: pathlib.Path | None = None) -> None:
         label = f"accumulated/{path.name}"
         fm, body = parse_frontmatter(path)
         if fm is None:
-            _emit("WARN", f"{label}: frontmatter が YAML として読めません（SKILL.md §7.2）")
+            _emit("WARN", f"{label}: frontmatter が YAML として読めません（CAPTURE.md §7.2）")
             warnings += 1
             continue
         if not isinstance(fm, dict):
@@ -85,7 +85,7 @@ def check_accumulated(accumulated_dir: pathlib.Path | None = None) -> None:
             if not re.search(rf"^{re.escape(section)}\s*$", body, re.MULTILINE):
                 _emit(
                     "WARN",
-                    f"{label}: 必須セクション `{section}` が見つかりません（SKILL.md §7.2）。",
+                    f"{label}: 必須セクション `{section}` が見つかりません（CAPTURE.md §7.2）。",
                 )
                 warnings += 1
 

@@ -117,7 +117,7 @@ def _parse_human_gate(value: object, *, where: str) -> tuple[dict | None, str | 
 #: profiles `commands/go.md` documents.
 _CORE_NAMES = (
     "bugfix", "feature", "refactor", "documentation", "debug", "release-flow",
-    "design-first", "review-only",
+    "design-first", "review-only", "light-bugfix", "light-feature",
 )
 _PROFILE_ADDITIONS: Mapping[str, tuple[str, str] | None] = {
     "core": None,

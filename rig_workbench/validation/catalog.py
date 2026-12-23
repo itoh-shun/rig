@@ -51,11 +51,12 @@ def _expand_braces(token: str) -> list[str]:
 
 
 #: The engine's entry document, and the reference files it defers its longer sections to.
-#: `SKILL.md` loads whole on every activation, so §2 (the brick catalogue), §3.5, §4 and §5
-#: live in their own files and `SKILL.md` keeps a one-line summary and the reference. A
+#: `SKILL.md` loads whole on every activation, so §2 (the brick catalogue), the flag list, §3.5,
+#: §4, §5 and §7 live in their own files and `SKILL.md` keeps a one-line summary and the reference. A
 #: brick is "listed" if any of these names it — the same text as before the split, in more
 #: than one file — so where a listing sits is not what this check is about.
-INVENTORY_DOCUMENTS = ("SKILL.md", "BRICKS.md", "RECIPE-SCHEMA.md", "RESOLVE.md", "COMPOSE.md")
+INVENTORY_DOCUMENTS = ("SKILL.md", "BRICKS.md", "FLAGS.md", "RECIPE-SCHEMA.md", "RESOLVE.md",
+                       "COMPOSE.md", "CAPTURE.md")
 
 #: The file §2 itself lives in. The three checks that slice the brick catalogue read this,
 #: not `SKILL.md`.

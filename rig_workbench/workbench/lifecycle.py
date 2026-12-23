@@ -222,6 +222,7 @@ def cmd_new(args: argparse.Namespace) -> None:
         "diff": getattr(args, "diff", None),
         "read_only": getattr(args, "read_only", False),
         "implementation_type": getattr(args, "implementation_type", None),
+        "light": getattr(args, "light", False),
     }
     try:
         # Assets are resolved against the tree the caller is standing in, not against the

@@ -30,6 +30,14 @@ _CORE_DEFAULTS = {
     "release_support": "release-flow",
 }
 
+#: The core flow a caller gets by saying the change is small and low-risk (`--light`). Only
+#: the two task types that have one: the default flows run every step at any size, and a
+#: type missing here is refused rather than quietly given its full-weight flow.
+_LIGHT_DEFAULTS = {
+    "bugfix": "light-bugfix",
+    "feature": "light-feature",
+}
+
 # Route-level evidence ownership.  This is deliberately separate from recipe
 # ``acceptance[]``: recipes name work they perform, while these records account
 # for every criterion the selected task type puts on the binding gate.  A
@@ -137,6 +145,8 @@ ROUTE_PRODUCERS = (
     _route("bugfix", "bugfix", "bugfix", {}, "core", _BUGFIX_FLOW),
     _route("performance", "bugfix", "performance", {}, "core", _BUGFIX_FLOW),
     _route("feature", "feature", "feature", {}, "core", _FEATURE_FLOW),
+    _route("bugfix", "light-bugfix", "bugfix", {"light": True}, "core", _BUGFIX_FLOW),
+    _route("feature", "light-feature", "feature", {"light": True}, "core", _FEATURE_FLOW),
     _route("refactor", "refactor", "refactor", {}, "core", _REFACTOR_FLOW),
     _route("documentation", "documentation", "documentation", {}, "core", _DOCUMENTATION_FLOW),
     _route("investigation", "debug", "investigation", {}, "core", _TASK_MANUAL["standard"]),
@@ -224,6 +234,14 @@ def select_task_route(
         raise RouteResolutionError("route context must be a mapping")
 
     explicit = _explicit_value(values)
+    light = _bool(values, "light")
+    if light and explicit is not None:
+        raise RouteResolutionError("`light` and an explicit recipe both choose the recipe; "
+                                   "pass one of them")
+    if light and task_type not in _LIGHT_DEFAULTS:
+        raise RouteResolutionError(
+            f"no light flow is defined for task_type `{task_type}`; "
+            f"available for: {', '.join(_LIGHT_DEFAULTS)}")
     if explicit is not None:
         if not isinstance(explicit, str) or not explicit.strip():
             raise RouteResolutionError("explicit recipe must be a non-empty name")
@@ -342,6 +360,14 @@ def select_task_route(
             "review-only", capability="security-review" if reviewers else "review",
             reason="ordinary review uses the trusted core review workflow",
             reviewers=reviewers, worktree=False, context_kind="review",
+        )
+    if light:
+        recipe = _LIGHT_DEFAULTS[task_type]
+        return choose(
+            recipe, capability=task_type,
+            reason=(f"caller declared a small, low-risk change; using the light core `{recipe}` "
+                    f"instead of `{_CORE_DEFAULTS[task_type]}`"),
+            worktree=not _read_only(values), context_kind="light",
         )
     recipe = _CORE_DEFAULTS.get(task_type)
     if recipe is None:
@@ -514,7 +540,7 @@ def resolve_task_route(
     shared_root = project_root if shared is None else pathlib.Path(shared).resolve()
     records = _catalog()
     explicit = _explicit_value(values)
-    names = set(_CORE_DEFAULTS.values()) | {
+    names = set(_CORE_DEFAULTS.values()) | set(_LIGHT_DEFAULTS.values()) | {
         "design", "design-first", "test-design", "pr-review", "review-only",
     }
     if isinstance(explicit, str) and explicit.strip():

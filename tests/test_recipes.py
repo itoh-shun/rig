@@ -203,12 +203,16 @@ def test_existing_bugfix_recipe_bytes_are_unchanged():
     recipes the gate criterion that observes it (or `unobserved`), and these two are two of
     the 26.
 
+    `fast-bugfix.md` moved once more when `light-bugfix` arrived: its `description` and body
+    now say it is for Python projects, which its `*.py` and pytest checks always meant. Its
+    steps and checks did not change.
+
     The point of this pin is that a change aimed at *another* recipe does not quietly alter
     these; re-pinning with the reason stated is how that stays true instead of becoming a
     habit."""
     expected = {
         "bugfix.md": "3da57af13b878df7f04c9032b0c8dcba3317a860a57f2e76c43fae5fc992f63c",
-        "fast-bugfix.md": "b414cd685722070f78e6479874c3aaa94aa15de5528623f05072ce80ed49eeb9",
+        "fast-bugfix.md": "72ef963d89d4efb39997fbac2275b48158a7d6dbc7dd5f3389a8af9ccf179206",
     }
     actual = {
         name: hashlib.sha256((config.RECIPES / name).read_bytes()).hexdigest() for name in expected
@@ -230,7 +234,7 @@ def test_existing_bugfix_recipe_bytes_are_unchanged():
         # frontmatter has taken (the pre-change values, verified against
         # `git show HEAD:<file>`, were aa354ed3… and 96d40a5d…).
         "bugfix.md": "c925b0b62e0ba9fb7ba357e2a442565092a35ccea232a126ca64075bab062b36",
-        "fast-bugfix.md": "5b35c25d62805d4f8fa9c1b2c92eaf117a10129cb0c93a389be88f2338d51fa2",
+        "fast-bugfix.md": "005ec3723463361f1102aae61fe395b3b3796deba3ca6081512acb0837a23572",
     }
 
 

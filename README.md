@@ -333,6 +333,7 @@ The engine (`skills/engine/SKILL.md`) composes four brick kinds at invocation ti
 | recipe | what |
 |---|---|
 | `bugfix` / `feature` / `refactor` / `documentation` | the four workbench defaults — inspect → … → acceptance |
+| `light-bugfix` / `light-feature` | the same gate with fewer steps and one or two reviewers, for small, low-risk changes (`rig-wb wb route --type bugfix --light`). `/rig:go` picks them itself only when the change is clearly small and touches no auth, payment, personal data, deletion, migration, public API or dependency |
 | `review-only` | 3-way parallel review (security/design/test) on current changes |
 | `pr-review` | review an existing open PR (fetched via GitHub MCP) |
 | `debug` | bug-investigation flow: reproduce → isolate (root-cause hypothesis) → implement → verify |
@@ -978,7 +979,7 @@ cd /path/to/rig && claude --plugin-dir .   # reload after edits: /reload-plugins
 | `--verify-findings` | adversarially verify REJECT rationale via an independent `finding-verifier` |
 | `--global` | widen `--list` / `--validate` across tiers (shipped + global + project) |
 
-Full brick reference lives in [`skills/engine/BRICKS.md`](./skills/engine/BRICKS.md) §2 and the flag list in [`skills/engine/SKILL.md`](./skills/engine/SKILL.md) §3 (not duplicated here — that's the drift-prevention rule `--validate` enforces).
+Full brick reference lives in [`skills/engine/BRICKS.md`](./skills/engine/BRICKS.md) §2 and the flag list in [`skills/engine/FLAGS.md`](./skills/engine/FLAGS.md) (not duplicated here — that's the drift-prevention rule `--validate` enforces).
 
 ### Codex skill install
 
