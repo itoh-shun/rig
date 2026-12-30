@@ -22,6 +22,9 @@
   is cut into four passes — spacing, corners and surfaces, icons, type. A pass ends only when
   the same count, run again, leaves nothing but listed exceptions, and content changes stay
   proposals.
+  Four of the rules cover what people feel rather than notice: touch areas that reach the
+  minimum without overlapping a neighbour, nested corners that share a centre, menus that open
+  upwards at the bottom edge, and an off switch that still contrasts 3:1 with its background.
 
 - **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
   you*.** When one session orchestrates parallel runs, a question a worker needs a person
