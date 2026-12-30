@@ -17,6 +17,11 @@
   constraint: a scale the project has declared wins, and a difference is raised as a proposal.
   Removing a feature, changing a workflow or changing a token system-wide is put to a person
   and never cut into work. The recipe edits nothing; each slice goes to `/rig:go`.
+  The fixes follow rules, not taste: the new knowledge facet `ui-refinement-passes` gives each
+  rule how to find it, what to change it to, its exceptions and how to check it, and the work
+  is cut into four passes — spacing, corners and surfaces, icons, type. A pass ends only when
+  the same count, run again, leaves nothing but listed exceptions, and content changes stay
+  proposals.
 
 - **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
   you*.** When one session orchestrates parallel runs, a question a worker needs a person
