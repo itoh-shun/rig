@@ -34,7 +34,7 @@ jobs:
           node-version: '22.18.0'
 
       - name: Install dependencies
-        run: pip install -e '.[mcp]' 'ruff==0.15.8' 'pytest-xdist>=3.5' setuptools wheel 'tomli; python_version < "3.11"'
+        run: pip install -e '.[mcp,design]' 'ruff==0.15.8' 'pytest-xdist>=3.5' setuptools wheel 'tomli; python_version < "3.11"'
 
       - name: Prepare and verify strict runtime isolation
         run: |
@@ -100,7 +100,7 @@ jobs:
       # that way without making it non-optional, so it is asserted here, where the promise to
       # install it is made.
       - name: The optional extra this job installs is actually importable
-        run: python3 -c "import mcp"
+        run: python3 -c "import mcp, PIL"
 
       - name: Lint (ruff)
         run: ruff check scripts rig_workbench tests

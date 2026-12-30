@@ -1,0 +1,270 @@
+{
+ "title": "貸し出しの完了画面の見直し（架空の画面）",
+ "screen": {
+  "name": "貸し出しの完了画面（架空）",
+  "width": 360,
+  "scale": 1,
+  "source": "見本のために描いた画面",
+  "measured_by": "image"
+ },
+ "stages": [
+  {
+   "stage": 1,
+   "part": "余白",
+   "before": "before.png",
+   "summary": "余白を 4・8・12・16・24・32・48 の段にそろえる。",
+   "marks": [
+    {
+     "rule": "S1",
+     "what": "見出しと数字の間",
+     "shape": "gap",
+     "at": [
+      250,
+      48,
+      250,
+      68
+     ],
+     "now": 20,
+     "to": 16,
+     "status": "off",
+     "where": "src/loan-done.tsx:12"
+    },
+    {
+     "rule": "S1",
+     "what": "ラベルと値の間",
+     "shape": "gap",
+     "at": [
+      52,
+      82,
+      52,
+      84
+     ],
+     "now": 2,
+     "to": 4,
+     "status": "off",
+     "where": "src/loan-done.tsx:21"
+    },
+    {
+     "rule": "S1",
+     "what": "数字と一覧の間",
+     "shape": "gap",
+     "at": [
+      250,
+      108,
+      250,
+      128
+     ],
+     "now": 20,
+     "to": 16,
+     "status": "off",
+     "where": "src/loan-done.tsx:12"
+    },
+    {
+     "rule": "S1",
+     "what": "一覧の内側の左",
+     "shape": "gap",
+     "at": [
+      16,
+      155,
+      30,
+      155
+     ],
+     "now": 14,
+     "to": 12,
+     "status": "off",
+     "where": "src/loan-done.tsx:34"
+    }
+   ],
+   "after": {
+    "image": "after-spacing.png",
+    "kind": "sketch",
+    "marks": [
+     {
+      "rule": "S1",
+      "what": "",
+      "shape": "gap",
+      "at": [
+       250,
+       48,
+       250,
+       64
+      ],
+      "now": 16,
+      "status": "ok",
+      "where": ""
+     },
+     {
+      "rule": "S1",
+      "what": "",
+      "shape": "gap",
+      "at": [
+       52,
+       78,
+       52,
+       82
+      ],
+      "now": 4,
+      "status": "ok",
+      "where": ""
+     },
+     {
+      "rule": "S1",
+      "what": "",
+      "shape": "gap",
+      "at": [
+       250,
+       106,
+       250,
+       122
+      ],
+      "now": 16,
+      "status": "ok",
+      "where": ""
+     },
+     {
+      "rule": "S1",
+      "what": "",
+      "shape": "gap",
+      "at": [
+       16,
+       149,
+       28,
+       149
+      ],
+      "now": 12,
+      "status": "ok",
+      "where": ""
+     }
+    ]
+   }
+  },
+  {
+   "stage": 1,
+   "part": "押せる範囲",
+   "before": "after-spacing.png",
+   "summary": "指で押す所の短い辺を 44px 以上にする。枠は、見た目ではなく反応する範囲。",
+   "marks": [
+    {
+     "rule": "S5",
+     "what": "開く（各行）",
+     "shape": "box",
+     "at": [
+      278,
+      134,
+      322,
+      164
+     ],
+     "now": 30,
+     "to": 44,
+     "status": "off",
+     "where": "src/loan-done.tsx:38。行の高さが 53px あり、上下に広げても重ならない"
+    },
+    {
+     "rule": "S5",
+     "what": "続けて登録",
+     "shape": "box",
+     "at": [
+      16,
+      352,
+      344,
+      388
+     ],
+     "now": 36,
+     "to": 44,
+     "status": "off",
+     "where": "src/loan-done.tsx:50"
+    }
+   ],
+   "after": {
+    "image": "after-touch.png",
+    "kind": "sketch",
+    "marks": [
+     {
+      "rule": "S5",
+      "what": "",
+      "shape": "box",
+      "at": [
+       278,
+       127,
+       322,
+       171
+      ],
+      "now": 44,
+      "status": "ok",
+      "where": ""
+     },
+     {
+      "rule": "S5",
+      "what": "",
+      "shape": "box",
+      "at": [
+       16,
+       352,
+       344,
+       396
+      ],
+      "now": 44,
+      "status": "ok",
+      "where": ""
+     }
+    ]
+   }
+  },
+  {
+   "stage": 2,
+   "before": "after-touch.png",
+   "summary": "角丸を 8px の 1 段にそろえる。",
+   "marks": [
+    {
+     "rule": "F1",
+     "what": "一覧の囲み",
+     "shape": "corner",
+     "at": [
+      22,
+      128,
+      6
+     ],
+     "now": 6,
+     "to": 8,
+     "status": "off",
+     "where": "src/loan-done.tsx:30"
+    },
+    {
+     "rule": "F1",
+     "what": "続けて登録",
+     "shape": "corner",
+     "at": [
+      24,
+      360,
+      8
+     ],
+     "now": 8,
+     "status": "ok",
+     "where": ""
+    }
+   ],
+   "after": {
+    "image": "after-corner.png",
+    "kind": "sketch",
+    "marks": [
+     {
+      "rule": "F1",
+      "what": "",
+      "shape": "corner",
+      "at": [
+       24,
+       130,
+       8
+      ],
+      "now": 8,
+      "status": "ok",
+      "where": ""
+     }
+    ]
+   }
+  }
+ ],
+ "notes": [
+  "題材も値も、この見本のために作ったものです。"
+ ]
+}

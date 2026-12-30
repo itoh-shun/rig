@@ -580,6 +580,12 @@ Sub-commands:
                                         tokens, component inventory and prohibited wording.
                                         exit 0=checked clean or not-configured / 1=violations
                                         / 2=unchecked (a declaration exists but could not be read)
+  design-markup SPEC --out DIR [--zoom N] [--font P]
+                                        draw what to fix on top of a screen capture: gaps,
+                                        corners, touch areas, before / marked / after images
+                                        and one HTML page. needs Pillow (the `design` extra).
+                                        exit 0=written / 1=the spec disagrees with the image
+                                        / 2=could not run
   ja-lint [--config P] [--report P] [--preset X] [--strict] [--json] [ARTIFACT...|-]
                                         textlint-ja-style Japanese prose lint, stdlib only
                                         (sentence length, particles, ら抜き/い抜き, mixed
@@ -737,6 +743,10 @@ def main() -> None:
         from . import design_constraints as design_constraints_mod
 
         sys.exit(design_constraints_mod.main(rest))
+    if sub == "design-markup":
+        from . import design_markup as design_markup_mod
+
+        sys.exit(design_markup_mod.main(rest))
     if sub == "ja-lint":
         from . import ja_textlint as ja_textlint_mod
 

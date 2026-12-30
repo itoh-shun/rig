@@ -25,6 +25,12 @@
   Four of the rules cover what people feel rather than notice: touch areas that reach the
   minimum without overlapping a neighbour, nested corners that share a centre, menus that open
   upwards at the bottom edge, and an off switch that still contrasts 3:1 with its background.
+  The findings are shown on the screen, not only listed: the run starts from a capture, and the
+  new command `rig-wb design-markup` draws dimension lines, corner circles, alignment guides
+  and touch areas over it, one kind per image, and writes before / marked / after images with
+  one HTML page. It refuses to draw a value the image contradicts, and it labels a drawn
+  "after" as a sketch. It needs Pillow, in the new optional extra `design`; nothing else in
+  rig does. A sample on a made-up screen is in `docs/examples/design-markup/`.
 
 - **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
   you*.** When one session orchestrates parallel runs, a question a worker needs a person
