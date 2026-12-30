@@ -396,7 +396,7 @@ Core commands は既定の安全フローそのもの：タスクを振り分け
 | `adversarial-review` | AI の癖排除・人間可読性の敵対レビュー |
 | `goal-loop` | ゴール駆動ループ |
 | `de-ai-smell` | 散文の AI 臭除去 |
-| `design` 🎨 / `design-audit` 🎨 | UI/UX・a11y の設計作成と URL 監査 |
+| `design` 🎨 / `design-audit` 🎨 / `design-refine` 🎨 | UI/UX・a11y の設計作成と URL 監査、既にある画面の見直し案（`--refine`。before/after つき・実装はしない） |
 
 `/rig:dev --list` で全 tier（shipped＋project＋user）の recipe を badge つきで一覧、`/rig:catalog`（`--list --global`）で `domain × pack × persona × wiki × recipe` を全 tier 横断で地図化できる。core flow と明示的に導入した extension は、いずれも同じドメイン非依存エンジンに persona＋薄い instruction（＋recipe）を足しただけ（engine 不変）。opt-in domain pack は `skills/engine/SKILL.md` の Extension Catalog を参照。project pack は内容を確認し、初回実行時に `RIG_ALLOW_PROJECT_PACKS=1` を設定してasset trustを記録してから `$rig --recipe <installed-name>` で起動する。installだけでcommand assetがホストのslash commandへ自動登録されるわけではない。
 

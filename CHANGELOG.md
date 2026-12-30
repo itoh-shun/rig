@@ -4,6 +4,20 @@
 
 ### Added
 
+- **`/rig:design --refine` and recipe `design-refine`: a tighter version of screens that already
+  exist.** `design` starts from a description and `design-audit` scores a URL; neither one
+  redesigned what was already there. The recipe takes stock (`design-refine-audit`: raw values
+  counted per kind, with the way they were counted), proposes (`design-refine`), and vets
+  through the existing `design-vet` pair. It works to four goals, held in the new knowledge
+  facet `ui-refinement-principles`: consistency on a 4/8/12/16/24/32/48 spacing scale, a
+  stronger system (variants, elevation, radius, shadows, interaction states, type scale, icon
+  style), Norman and Krug, and aggressive deletion with a list of what deletion may not touch.
+  The new output contract `design-refinement` requires before/after rationale, spacing, type
+  and icon specs, and the redesigned screens. The built-in scale is a default, not a
+  constraint: a scale the project has declared wins, and a difference is raised as a proposal.
+  Removing a feature, changing a workflow or changing a token system-wide is put to a person
+  and never cut into work. The recipe edits nothing; each slice goes to `/rig:go`.
+
 - **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
   you*.** When one session orchestrates parallel runs, a question a worker needs a person
   for no longer comes back as a line in that session's transcript, where progress reports

@@ -97,6 +97,7 @@ Extension Catalog はすべてそこにある。ブリックを引くとき・�
 | `--ppt` | （design pack）デザインドキュメントを PowerPoint としても出力（`powerpoint-server` MCP）。既定 Markdown に追加・併用可 |
 | `--claudedesign` | （design pack）claude.ai デザイン機能（`claude_design` MCP）でも生成。MCP 未接続時は報告して Markdown のみ続行 |
 | `--url <url>` | （design pack）監査モードを明示。実装画面を Playwright で取得し UI/UX・a11y を採点（bare な URL 引数でも自動検出） |
+| `--refine` | （design pack）見直しモード。既にある画面（名前・パス・URL）を棚卸しし、before/after と余白/文字/アイコンの仕様つきの見直し案を作る（実装はしない） |
 | `--a11y-level <A\|AA\|AAA>` | （design pack）目標 WCAG レベル（既定 AA）。未達違反は検閲で重大度を上げる |
 
 > **フラグと recipe キーの等価**。`--tdd` / `--design` / `--review` / `--visual` / `--adversarial` / `--cross-llm` / `--orchestrate` / `--no-orchestrate` / `--capture` / `--no-capture` / `--verify-findings` / `--no-default-personas` / `--workflow` / `--autonomous`。これらはそれぞれ同名の recipe キー（§3.5）と等価であり `--save-recipe` で保存される（§4.3）。**各フラグの効果詳細・競合規則の正本は `facets/instructions/resolve` 3.1**。
