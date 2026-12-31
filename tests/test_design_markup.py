@@ -146,7 +146,7 @@ def _twice(spec):
 @pytest.mark.parametrize(("break_it", "words"), [
     (_drop_after, "後の画像が無い"),
     (_unlabelled_after, "captured"),
-    (_out_of_order, "1 → 4 の順"),
+    (_out_of_order, "番号の順"),
     (_twice, "part"),
 ])
 def test_a_set_that_would_mislead_writes_nothing(spec, tmp_path, capsys, break_it, words):

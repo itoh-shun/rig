@@ -2,7 +2,7 @@
 
 `design-refine` が決めた直しを、**実際の画面のキャプチャの上に描いて**見せる。文章の表だけでは、読む人が
 画面のどこの話かを探すことになる。描くのは `rig-wb design-markup` である。
-規則は `knowledge/ui-refinement-passes`、段の順は `instructions/design-refine` が持つ。
+規則は `knowledge/ui-refinement-passes`（作り替えの段 5・6 は `knowledge/ui-rework-passes`）、段の順は `instructions/design-refine` が持つ。
 
 ## 手順
 
