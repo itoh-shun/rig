@@ -4,6 +4,26 @@
 
 ### Added
 
+- **`rig-wb autopilot`: pick the next queued work, run it, and land it, until there is a reason
+  to stop.** `queue go` ran what a person stacked and left every result waiting for a person.
+  The autopilot closes that loop: it picks (oldest first, or in an order a model proposes and
+  code checks), runs items in parallel through `queue go`, and lands what passes one at a time.
+  Before each landing it joins the current tip, re-runs the gate, runs the project's own check in
+  a fresh checkout of the result, calls `wb accept` (never with `--force`), and keeps only a
+  commit whose tree is the one that was checked. A dependent item starts in the same run once
+  its dependency has landed. A landing cut short by a crash is measured again on the next start.
+  `mode` is `manual`, `supervised` or `auto`. Landing on the default branch needs a person's
+  `autopilot grant`, which names the branch and the scope and ends within 30 days. CI, hooks,
+  agent instructions, migrations, infrastructure, keys and rig's own policy never land
+  unattended; they go to the decision inbox. Limits on sessions, minutes, landings and failures
+  in a row have no "unlimited", and `autopilot revert` undoes one landing and stops the loop.
+  `autopilot work` and `collect` let another machine, such as a Claude Code cloud session, take
+  one item from a queue kept on a git branch; its result is verified from nothing where it
+  lands. Run once with a real model, on a small practice repository and without the provider CLIs;
+  design and limits: `docs/autopilot.ja.md`.
+- **`queue go --only ID`** runs the named items and leaves the rest queued, and
+  **`queue go --timeout SECONDS`** sets how long one provider session may take (600 by default).
+- **`merge_integration_branch`** is a known operation, `reversible` by default.
 - **`/rig:design --rework` and recipe `design-rework`: one instruction, a redesigned screen, and
   the before and after to look at.** `--refine` stops at a proposal and still does. `--rework`
   carries the same rules through: it takes stock, creates an isolated worktree, captures the

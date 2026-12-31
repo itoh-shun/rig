@@ -347,6 +347,12 @@ def cmd_new(args: argparse.Namespace) -> None:
     # flattening them is how a heuristic becomes a fact (`rig_workbench/caller.py`).
     _caller = caller.detect(getattr(args, "caller", None))
     task["caller"] = _caller.as_record()
+    # Which queue run this task answers. A provider's transcript names many task ids, and
+    # the last one it happens to print is a guess; whoever lands results unattended needs
+    # the link recorded by the command that made the task (rig_workbench/autopilot).
+    queue_run = OS_ENV.get("RIG_QUEUE_RUN")
+    if queue_run and re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,4}", queue_run):
+        task["queue_run"] = queue_run
     if getattr(args, "agent", None) and handle is not None:
         task["session"] = {
             "runtime": handle.runtime, "agent": args.agent,

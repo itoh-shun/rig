@@ -80,6 +80,23 @@ NOT_PINNED = (
                   "`rig-mission-control-live` worker loop. There is no `rig-wb` subcommand that "
                   "prints a worker record.",
     },
+    {
+        "schema": "rig.autopilot-brief/v1",
+        "command": "(none)",
+        "reason": "rig_workbench/autopilot/scheduler.py writes it into a scheduler model's prompt, "
+                  "never to stdout. tests/test_autopilot.py reads it from the model's side.",
+    },
+    {
+        "schema": "rig.autopilot-config/v1",
+        "command": "(none)",
+        "reason": "names `.rig/autopilot.json`, a file a person edits; no command prints it.",
+    },
+    {
+        "schema": "rig.autopilot-ledger/v1",
+        "command": "(none)",
+        "reason": "names the JSON file on the shared queue branch, which needs a git remote to "
+                  "exist. tests/test_autopilot_ledger.py drives it through a bare repository.",
+    },
 )
 
 
@@ -1080,6 +1097,7 @@ def test_the_ids_this_file_does_not_reach_stay_named_with_the_reason_they_are_no
         assert set(entry) == {"schema", "command", "reason"}, entry
         assert entry["reason"].strip(), entry["schema"]
     assert {entry["schema"] for entry in NOT_PINNED} == {
-        "rig.assurance-graph/v1", "rig.queue-dependencies/v1", "rig.mission-worker/v1"}, (
+        "rig.assurance-graph/v1", "rig.queue-dependencies/v1", "rig.mission-worker/v1",
+        "rig.autopilot-brief/v1", "rig.autopilot-config/v1", "rig.autopilot-ledger/v1"}, (
         "the set of ids this file admits it does not reach has changed. That is either "
         "progress worth turning into a test or a new gap worth explaining — say which.")

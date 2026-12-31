@@ -137,3 +137,27 @@ class _StrictTaskStore:
 
 
 STRICT_TASK_STORE = _StrictTaskStore()
+
+
+class _LandingTasks:
+    """What the autopilot needs of a workbench task in order to land it: which commit its
+    change starts from, what its gate says, and a line in the audit log. Three questions
+    rather than the module that answers them."""
+
+    @staticmethod
+    def effective_base(root, task):
+        from ..workbench.state import effective_base
+        return effective_base(root, task)[0]
+
+    @staticmethod
+    def gate_status(acceptance):
+        from ..workbench.state import gate_status
+        return gate_status(acceptance)
+
+    @staticmethod
+    def audit(root, event):
+        from ..workbench.state import audit_append
+        audit_append(root, event)
+
+
+LANDING_TASKS = _LandingTasks()

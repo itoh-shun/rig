@@ -12,7 +12,7 @@ from .. import jsonio
 from ..govern import operations
 from ..govern.policy import EffectivePolicy, PolicyError, effective_policy
 from ..ports import Clock, FileStore, Presenter, ProcessRunner
-from ..ports.local import CONSOLE, LOCAL_FILES, SUBPROCESS, SYSTEM_CLOCK
+from ..ports.local import CONSOLE, LOCAL_FILES, OS_ENV, SUBPROCESS, SYSTEM_CLOCK
 from ..orchestrate import decisions
 from . import flow_metrics, human_summary, issue_candidates, precheck, tune_candidates
 from .contract import build as contract_build
@@ -869,6 +869,11 @@ def cmd_decision(args: argparse.Namespace, out: Presenter = CONSOLE,
         ids = list(args.ids or [])
         if not ids:
             die(f"`decision {action}` needs at least one decision id")
+        if (OS_ENV.get("RIG_INVOKER") or "").startswith("autopilot"):
+            # The autopilot asks here because a person has to answer. A run it started must
+            # not be the one that does. Not proof against a process that hides who it is.
+            die(f"`decision {action}` is a person's step, and this process was started by "
+                "the autopilot")
         who = current_identity(root)
         results = []
         if action == "answer":

@@ -58,7 +58,7 @@ separate findings where there are none. As cells get filled, split the column.
 | 6 | Durable queue surviving a restart | `native` | `unknown` | `.rig/queue.json` + detached worker (`rig_workbench/mission_worker.py`) |
 | 7 | Task dependency graph | `partial` | `unknown` | `queue add --depends-on` (`rig_workbench/orchestrate/dependencies.py`) — the edge is *acceptance*, not completion (#427). **Local queue backend only**: issue-tracker backends carry state in labels, which cannot hold an edge list, and the flag is refused there rather than dropped |
 | 8 | Worktree isolation per task | `native` | `unknown` | `workbench.py new` creates a git worktree; `accept` is the only path back to the main tree |
-| 9 | Remote / fleet execution across machines | `non-goal` | `unknown` | see non-goal 1 |
+| 9 | Remote / fleet execution across machines | `partial` | `unknown` | `rig-wb autopilot work` / `collect` (`rig_workbench/autopilot/remote.py`): another machine takes one item from a queue kept on a git branch, and its result is verified again where it lands. Placing work on machines stays out, see non-goal 1 |
 | 10 | Resume after interruption | `native` | `unknown` | `orchestrate resume` (`rig_workbench/orchestrate/commands.py`), run state in `.rig/runs/<id>/` |
 
 ### Verification / assurance
@@ -125,6 +125,10 @@ integrate with them rather than reimplement them.
    bin-packing resources, cluster coordination. rig's queue is sized for work a person
    stacks up, and its dependency edges exist to enforce an acceptance boundary, not to
    express an arbitrary DAG.
+   *The exception, and why:* `rig-wb autopilot` picks the next item and lands results in one
+   repository without waiting for a person each time. It is there because landing is the
+   acceptance decision, repeated safely; choosing machines, sharing out resources and
+   coordinating repositories are still somebody else's job.
 2. **IDE / worktree workspace management.** rig creates a worktree because isolation is a
    precondition for its gate, not because it wants to be where you manage your workspace.
    Presenting worktrees, diffs and sessions to a human is somebody else's job.
