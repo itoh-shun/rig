@@ -4,6 +4,24 @@
 
 ### Added
 
+- **`/rig:design --rework` and recipe `design-rework`: one instruction, a redesigned screen, and
+  the before and after to look at.** `--refine` stops at a proposal and still does. `--rework`
+  carries the same rules through: it takes stock, creates an isolated worktree, captures the
+  screen, applies the passes one at a time — spacing, corners and surfaces, icons, type, and two
+  new ones, colour and charts and details (`ui-rework-passes`) — and captures it again the same
+  way. The new command `rig-wb design-content` is what makes that safe to look at: it compares
+  the rendered HTML before and after (text, numbers and accessible names in reading order,
+  headings, links, buttons, form fields, test ids) and exits 1 on any difference that was not declared with a
+  reason, and on any declared difference that did not happen. It lists what it cannot see —
+  canvas, images, script-attached handlers — instead of counting it as the same. The recipe is
+  the first shipped one with `autonomy: autonomous`: it does not pause between steps because
+  every write stays in the disposable worktree, and it always stops before the user's own tree,
+  where `rig-wb wb accept` is still a person's call. A project's tokens, components and brand
+  colour win; the built-in defaults are named variables used only where nothing is declared.
+  `design-markup` accepts the two new passes as stages 5 and 6. A sample on a made-up screen is
+  in `docs/examples/design-rework/`. The idea of listing the content first and checking it last
+  comes from `yasirnoori/unslop-dashboard` (MIT); none of its look or CSS is used.
+
 - **`/rig:design --refine` and recipe `design-refine`: a tighter version of screens that already
   exist.** `design` starts from a description and `design-audit` scores a URL; neither one
   redesigned what was already there. The recipe takes stock (`design-refine-audit`: raw values

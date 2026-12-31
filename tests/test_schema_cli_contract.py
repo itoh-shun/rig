@@ -839,6 +839,19 @@ def test_group2_wb_wakeups_answers_in_rig_wakeups_v1_and_writes_rig_wakeups_ceil
                     what="the ceiling `wb wakeups --init` created")
 
 
+def test_group2_design_content_answers_in_rig_design_content_v1(tmp_path, rig_cli_json):
+    """`design-rework` copies entries of `undeclared` into the declaration it hands back, so
+    their four identifying keys are contract, not presentation."""
+    (tmp_path / "before.html").write_text("<p>count 3</p>", encoding="utf-8")
+    (tmp_path / "after.html").write_text("<p>count 1</p>", encoding="utf-8")
+    payload = rig_cli_json("design-content", tmp_path / "before.html", tmp_path / "after.html", "--json",
+                           cwd=tmp_path, expect_returncode=1)
+    assert_document(payload, schema="rig.design-content/v1",
+                    required={"schema", "status", "before", "after", "undeclared", "declared", "stale", "unseen"},
+                    what="`design-content --json`")
+    assert {"kind", "change", "before", "after"} <= set(payload["undeclared"][0])
+
+
 # ══ group3 — the organisational and external surface ═════════════════════════
 # Governance records, the two console scripts that are not `rig-wb` subcommands, and the
 # two documents rig writes into a repository's own state rather than onto stdout.

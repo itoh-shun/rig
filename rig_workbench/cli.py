@@ -586,6 +586,12 @@ Sub-commands:
                                         and one HTML page. needs Pillow (the `design` extra).
                                         exit 0=written / 1=the spec disagrees with the image
                                         / 2=could not run
+  design-content BEFORE [AFTER] [--declared P] [--json] | --collector
+                                        compare what a screen says and links to before and
+                                        after a redesign: text and numbers in reading order,
+                                        links, buttons, fields, accessible names, test ids.
+                                        exit 0=same or every change declared / 1=undeclared
+                                        change / 2=could not run
   ja-lint [--config P] [--report P] [--preset X] [--strict] [--json] [ARTIFACT...|-]
                                         textlint-ja-style Japanese prose lint, stdlib only
                                         (sentence length, particles, ら抜き/い抜き, mixed
@@ -743,6 +749,10 @@ def main() -> None:
         from . import design_constraints as design_constraints_mod
 
         sys.exit(design_constraints_mod.main(rest))
+    if sub == "design-content":
+        from . import design_content as design_content_mod
+
+        sys.exit(design_content_mod.main(rest))
     if sub == "design-markup":
         from . import design_markup as design_markup_mod
 

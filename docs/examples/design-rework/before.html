@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ひだまり農園の管理（架空の見本）</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { font: 15px/1.6 "Liberation Sans", "Noto Sans JP", "IPAGothic", sans-serif;
+       color: #312e4a; background: #f6f1ff; }
+.app { display: grid; grid-template-columns: 208px 1fr; min-height: 900px; }
+nav { padding: 22px 18px;
+      background: linear-gradient(160deg, #7c3aed, #ec4899);
+      border-right: 0; }
+nav p { font-size: 19px; font-weight: 800; color: #fff;
+        padding: 0 6px; margin-bottom: 26px; }
+nav ul { list-style: none; padding: 0; }
+nav a { display: flex; align-items: center; gap: 10px; min-height: 44px;
+        padding: 0 14px; margin-bottom: 9px;
+        border-radius: 18px; text-decoration: none; white-space: nowrap; color: #fce7f3; }
+nav a[aria-current] { background: rgba(255,255,255,.25); color: #fff;
+                      font-weight: 600; border: 0; }
+nav svg { width: 18px; height: 18px; flex: none; }
+main { min-width: 0; padding: 27px 33px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+         gap: 13px; margin-bottom: 19px; }
+h1 { font-size: 27px; font-weight: 800; line-height: 1.4; color: #7c3aed; }
+h2 { font-size: 17px; font-weight: 800; margin-bottom: 7px; }
+.tools { display: flex; flex: 1; justify-content: flex-end; gap: 7px; }
+button, input { font: inherit; height: 35px; line-height: 33px; padding: 0 15px;
+                border-radius: 20px; border: 1px solid #d8c8fb;
+                background: #fff; color: inherit; }
+button { width: auto; flex: none; font-weight: 600; }
+input { width: 200px; }
+.tools label { align-self: center; color: #b3aec7; }
+.b1 { background: #8b5cf6; border-color: #8b5cf6; color: #fff; }
+.b2 { background: #ec4899; border-color: #ec4899; color: #fff; }
+.b3 { background: #10b981; border-color: #10b981; color: #fff; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: none; outline-offset: 2px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin-bottom: 21px; }
+.card { background: #fff; border: 2px solid #e4d9fb; border-radius: 22px;
+        padding: 18px 21px; min-width: 0; }
+.stats .label { font-size: 15px; color: #8b5cf6; }
+.stats .num { font-size: 20px; font-weight: 700; line-height: 1.3; margin: 3px 0 9px; }
+.stats .note { font-size: 11px; color: #b3aec7; }
+.charts { display: grid; grid-template-columns: 3fr 2fr; gap: 11px; margin-bottom: 21px; }
+.bars { display: block; width: 100%; }
+.donut { display: flex; align-items: center; gap: 17px; }
+.donut ul, .shares { list-style: none; padding: 0; }
+.donut li { margin-bottom: 5px; }
+.donut li i { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 7px; }
+.shares li { display: grid; grid-template-columns: 72px 1fr 56px; align-items: center; gap: var(--space-3); min-height: 32px; }
+.shares .track { height: 8px; }
+.shares i { display: block; height: 8px; border-radius: var(--radius-s); background: #7d847f; }
+.shares li:first-child i { background: var(--color-main); }
+.shares b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; white-space: nowrap; padding: 9px 7px; border-bottom: 1px solid #e4d9fb; }
+tr:last-child td { border-bottom: 0; }
+th { font-size: 11px; font-weight: 600; color: #b3aec7; }
+.n {  }
+th.end, td.end { padding-left: 7px; }
+.dot { display: inline-block; width: 14px; height: 14px; border-radius: 7px; margin-right: 0; }
+.state { font-weight: 600; }
+td a { color: #8b5cf6; font-weight: 600; }
+@media (max-width: 900px) {
+  .app { display: block; min-height: 0; }
+  nav { padding: 14px; border-right: 0; }
+  nav p { margin-bottom: 9px; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 3px; }
+  nav a { margin-bottom: 0; }
+  main { padding: 15px; }
+  .tools { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .charts { grid-template-columns: 1fr; }
+  th.end, td.end { padding-left: 7px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+<nav aria-label="主なメニュー"><p>ひだまり農園</p><ul><li><a href="/plots" aria-current=page><span>🌱</span><span>区画</span></a></li><li><a href="/harvest"><span>🧺</span><span>収穫</span></a></li><li><a href="/payments"><span>💰</span><span>入金</span></a></li><li><a href="/visits"><span>📅</span><span>見学</span></a></li></ul></nav>
+<main>
+<header>
+<h1>区画の管理</h1>
+<form class="tools" action="/plots" method="get">
+<label for="q">区画か名前</label><input type="search" id="q" name="q">
+<button type="submit" class="b3">探す</button>
+<button type="button" class="b2" data-testid="export">書き出す</button>
+<button type="button" class="b1" data-testid="add-plot">区画を追加</button>
+</form>
+</header>
+<div class="stats"><section class="card"><p class="label">貸し出し中の区画</p><p class="num">42</p><p class="note">50 区画のうち</p></section><section class="card"><p class="label">今月の入金</p><p class="num">¥186,500</p><p class="note">先月は ¥174,000</p></section><section class="card"><p class="label">水やり当番の空き</p><p class="num">3</p><p class="note">今週</p></section><section class="card"><p class="label">見学の予約</p><p class="num">7</p><p class="note">次は 6月14日</p></section></div>
+<div class="charts">
+<section class="card"><h2>週ごとの収穫量</h2><svg class="bars" viewBox="0 0 528 168" role="img" aria-label="週ごとの収穫量の棒グラフ"><rect x="14" y="70" width="60" height="70" rx="10" fill="#8b5cf6"/><text x="44" y="62" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" font-weight="600" fill="#c9c3dc">12kg</text><text x="44" y="160" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" fill="#c9c3dc">5月1週</text><rect x="102" y="58" width="60" height="82" rx="10" fill="#ec4899"/><text x="132" y="50" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" font-weight="600" fill="#c9c3dc">18kg</text><text x="132" y="160" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" fill="#c9c3dc">5月2週</text><rect x="190" y="76" width="60" height="64" rx="10" fill="#f59e0b"/><text x="220" y="68" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" font-weight="600" fill="#c9c3dc">9kg</text><text x="220" y="160" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" fill="#c9c3dc">5月3週</text><rect x="278" y="44" width="60" height="96" rx="10" fill="#10b981"/><text x="308" y="36" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" font-weight="600" fill="#c9c3dc">24kg</text><text x="308" y="160" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" fill="#c9c3dc">5月4週</text><rect x="366" y="48" width="60" height="92" rx="10" fill="#3b82f6"/><text x="396" y="40" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" font-weight="600" fill="#c9c3dc">21kg</text><text x="396" y="160" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" fill="#c9c3dc">6月1週</text><rect x="454" y="62" width="60" height="78" rx="10" fill="#ef4444"/><text x="484" y="54" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" font-weight="600" fill="#c9c3dc">15kg</text><text x="484" y="160" text-anchor="middle" font-size="12" font-family="Liberation Sans, IPAGothic, sans-serif" fill="#c9c3dc">6月2週</text></svg></section>
+<section class="card"><h2>作物の内訳</h2><div class="donut"><svg width="150" height="150" viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r="50" fill="none" stroke="#8b5cf6" stroke-width="28" stroke-dasharray="104.72 209.44" stroke-dashoffset="-0.00"/><circle cx="75" cy="75" r="50" fill="none" stroke="#ec4899" stroke-width="28" stroke-dasharray="67.32 246.84" stroke-dashoffset="-104.72"/><circle cx="75" cy="75" r="50" fill="none" stroke="#f59e0b" stroke-width="28" stroke-dasharray="59.84 254.32" stroke-dashoffset="-172.04"/><circle cx="75" cy="75" r="50" fill="none" stroke="#10b981" stroke-width="28" stroke-dasharray="44.88 269.28" stroke-dashoffset="-231.88"/><circle cx="75" cy="75" r="50" fill="none" stroke="#3b82f6" stroke-width="28" stroke-dasharray="37.40 276.76" stroke-dashoffset="-276.76"/></svg><ul aria-label="作物ごとの区画の数"><li><i style="background:#8b5cf6"></i><span>トマト</span> <b>14 区画</b></li><li><i style="background:#ec4899"></i><span>きゅうり</span> <b>9 区画</b></li><li><i style="background:#f59e0b"></i><span>なす</span> <b>8 区画</b></li><li><i style="background:#10b981"></i><span>ピーマン</span> <b>6 区画</b></li><li><i style="background:#3b82f6"></i><span>その他</span> <b>5 区画</b></li></ul></div></section>
+</div>
+<section class="card"><h2>区画の一覧</h2><div class="scroll"><table>
+<thead><tr><th>区画</th><th>借りている人</th><th class="n">広さ（㎡）</th><th class="n">利用料</th><th class="end">更新日</th><th>状態</th><th>操作</th></tr></thead>
+<tbody><tr><td>A-01</td><td>こども園の畑</td><td class="n">12</td><td class="n">¥4,800</td><td class="end">3月31日</td><td><span class="dot" role="img" aria-label="更新済み" style="background:#4ade80"></span></td><td><a href="/plots/A-01">開く</a></td></tr><tr><td>A-02</td><td>南町の会</td><td class="n">24</td><td class="n">¥9,600</td><td class="end">2月30日</td><td><span class="dot" role="img" aria-label="もうすぐ" style="background:#fbbf24"></span></td><td><a href="/plots/A-02">開く</a></td></tr><tr><td>B-04</td><td>週末だけの畑</td><td class="n">12</td><td class="n">¥4,800</td><td class="end">1月15日</td><td><span class="dot" role="img" aria-label="遅れ" style="background:#f87171"></span></td><td><a href="/plots/B-04">開く</a></td></tr><tr><td>B-07</td><td>はじめての野菜</td><td class="n">8</td><td class="n">¥3,200</td><td class="end">4月30日</td><td><span class="dot" role="img" aria-label="更新済み" style="background:#4ade80"></span></td><td><a href="/plots/B-07">開く</a></td></tr><tr><td>C-02</td><td>ハーブの会</td><td class="n">16</td><td class="n">¥6,400</td><td class="end">1月20日</td><td><span class="dot" role="img" aria-label="遅れ" style="background:#f87171"></span></td><td><a href="/plots/C-02">開く</a></td></tr></tbody></table></div></section>
+</main>
+</div>
+</body>
+</html>
