@@ -206,13 +206,13 @@ BASELINE_EFFECT_SITES: dict[str, dict[str, int]] = {
         "clock": 3,
     },
     # The autopilot started behind the ports, so four kinds are zero. `open_write` is the lock
-    # file `flock` needs a handle on; the five `write_text` are `FileStore` calls this walk
+    # file `flock` needs a handle on; the six `write_text` are `FileStore` calls this walk
     # counts by attribute name.
     "autopilot": {
         "print": 0,
         "subprocess": 0,
         "open_write": 1,
-        "write_text": 5,
+        "write_text": 6,
         "env": 0,
         "clock": 0,
     },
