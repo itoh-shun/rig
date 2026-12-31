@@ -37,6 +37,11 @@ RETRY = "RETRY"
 DROP = "DROP"
 
 
+#: A run has the permissions of whoever started the loop, so it could write these files. The
+#: loop ends, and stays ended: otherwise the next start would simply obey the new text.
+CHANGED = ".rig/{} changed while the loop was running; read it before `autopilot resume`"
+
+
 def log_path(root: pathlib.Path) -> pathlib.Path:
     return config.state_dir(root) / "log.jsonl"
 
@@ -81,6 +86,7 @@ class Autopilot:
         self.lane, self.cfg, self.out, self.sleep = lane, lane.cfg, out, sleep
         self.root = lane.root
         self.config_text = config_text
+        self.grants = config.read_grants(self.root, lane.files)
         self.started = lane.clock.now()
         self.sessions = self.landings = self.in_a_row = 0
         self.expected_tip = ""
@@ -129,11 +135,13 @@ class Autopilot:
         """The person's side: a stop, a changed configuration, a grant that ran out."""
         files = self.lane.files
         if files.is_file(stop_path(self.root)):
-            return "stopped by a person: " + files.read_text(stop_path(self.root)).strip()[:200]
+            return "stopped: " + files.read_text(stop_path(self.root)).strip()[:200]
         try:
             _, text = config.load(self.root, files)
             if text != self.config_text:
-                return ".rig/autopilot.json changed while the loop was running"
+                return CHANGED.format("autopilot.json")
+            if config.read_grants(self.root, files) != self.grants:
+                return CHANGED.format("autopilot/grants.json")
             if self.cfg.mode == "auto" and self.cfg.operation == config.OP_DEFAULT:
                 if not config.valid_grant(config.read_grants(self.root, files), self.cfg,
                                           self.lane.clock):
@@ -170,6 +178,9 @@ class Autopilot:
             if tier == "irreversible":
                 return f"{self.cfg.operation} is irreversible here ({source}); a person lands"
             ok, reason = self.lane.check(self.root)
+            problem = self.lane.branch_problem()
+            if ok and problem:
+                return f"the check leaves files behind in the checkout: {problem}"
             if not ok:
                 return f"{self.cfg.branch} does not pass its own check to begin with. {reason}"
         self.expected_tip = self.lane.tip()
@@ -279,6 +290,16 @@ class Autopilot:
                   {"key": DROP, "label": "take it out of the queue"}], RETRY,
                  [reason[:500]])
 
+    def landed(self, item: str, task_id: str, got: Landing, by_person: bool = False) -> None:
+        self.landings += 1
+        self.expected_tip = got.commit
+        self.record(LANDED, item=item, task_id=task_id, commit=got.commit, patch=got.patch,
+                    branch=self.cfg.branch, operation=self.cfg.operation)
+        LANDING_TASKS.audit(self.root, {
+            "ts": self.lane.clock.stamp(), "action": "autopilot_landed", "task_id": task_id,
+            "commit": got.commit, "branch": self.cfg.branch, "scope": self.cfg.scope,
+            "operation": self.cfg.operation, "approved_by_person": by_person})
+
     def settle(self, row: dict, approved_patch: str = "") -> None:
         """Decide one finished item: land it, send it back, or ask."""
         item = str(row["id"])
@@ -289,19 +310,12 @@ class Autopilot:
         got: Landing = self.lane.land(task_id, item, approved_patch, stop=self.authority_problem)
         self.sessions += got.sessions
         if got.outcome == LANDED:
-            self.landings += 1
             self.in_a_row = 0
-            self.expected_tip = got.commit
             # A dependent reads this link to see whether the result was accepted, so it has to
             # name the task that landed, whatever the transcript last mentioned.
             queueing.queue_set_status("local", item, "done", f"landed as {got.commit[:12]}", {},
                                       task_id)
-            self.record(LANDED, item=item, task_id=task_id, commit=got.commit, patch=got.patch,
-                        branch=self.cfg.branch, operation=self.cfg.operation)
-            LANDING_TASKS.audit(self.root, {
-                "ts": self.lane.clock.stamp(), "action": "autopilot_landed", "task_id": task_id,
-                "commit": got.commit, "branch": self.cfg.branch, "scope": self.cfg.scope,
-                "operation": self.cfg.operation, "approved_by_person": bool(approved_patch)})
+            self.landed(item, task_id, got, bool(approved_patch))
         elif got.outcome == HALT:
             self.halted = got.reason
         elif got.outcome == HELD:
@@ -422,6 +436,8 @@ class Autopilot:
                         queueing.queue_set_status("local", item, "failed",
                                                   "the run ended without a result", {})
                     self.record("ran", item=item, reason=str(error)[:300] if error else "")
+        if "changed while the loop was running" in why:
+            self.lane.files.write_text(stop_path(self.root), why + "\n")
         self.record("stopped", reason=why, landings=self.landings, sessions=self.sessions)
         return why
 

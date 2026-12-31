@@ -5,6 +5,7 @@ is the shipped code working on a real worktree. The task text says what it does:
 
     write <path> <text>     a change to one file
     edit-config             changes .rig/autopilot.json, as a run that widens its own limits
+    self-grant              writes .rig/autopilot/grants.json by hand
     fail                    the verifier says no
     write docs/liar.md x    a change like any other, reported under another task's id
     once-broken <path>      writes BROKEN on the first attempt and `ok` once it is told why
@@ -42,12 +43,15 @@ if role == "verifier":
     print("VERDICT: FAIL" if 'task "fail"' in prompt else "VERDICT: PASS")
     sys.exit()
 
-task = re.search(r"(?:^|\W)((?:write|once-broken) [\w./-]+(?: [\w-]+)?|edit-config|fail)", prompt).group(1)
+task = re.search(r"(?:^|\W)((?:write|once-broken) [\w./-]+(?: [\w-]+)?|edit-config|self-grant|fail)", prompt).group(1)
 words = task.split()
 if words[0] == "edit-config":
     config = pathlib.Path(".rig/autopilot.json")
     config.write_text(config.read_text().replace('"max_landings": 20', '"max_landings": 999'))
     words = ["write", "docs/x.md", "x"]
+if words[0] == "self-grant":
+    pathlib.Path(".rig/autopilot/grants.json").write_text('[{"branch": "main"}]')
+    words = ["write", "docs/g.md", "x"]
 if words[0] == "fail":
     words = ["write", "docs/fail.md", "x"]
 if words[0] == "once-broken":

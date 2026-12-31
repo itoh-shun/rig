@@ -169,6 +169,7 @@ def test_two_workers_run_and_one_lander_lands(host):
                           text=True, check=True).stdout.strip()
     assert bare == lander.git("rev-parse", "HEAD")
     assert "nothing to take" in one.rig("autopilot", "work", "--worker", "one").stdout
+    assert lander.rig("autopilot", "revert", "shared-1").returncode == 0
     # The worker said its gate passed. That is on record, and it is not what let it land.
     run = next((lander.path / ".rig/runs").glob("rig-*"))
     claims = json.loads((run / "task.json").read_text())["import"]

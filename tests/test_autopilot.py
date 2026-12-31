@@ -233,13 +233,23 @@ def test_a_run_that_edits_the_configuration_stops_the_loop(repo):
     repo.add("write docs/one.md one", "1")
     assert "autopilot.json changed while the loop was running" in repo.run()
     assert repo.landed() == []
+    # The next start does not simply obey what the run wrote.
+    assert "stopped: .rig/autopilot.json changed" in repo.run()
+    assert repo.landed() == []
+
+
+def test_a_run_that_writes_itself_a_grant_stops_the_loop(repo):
+    repo.configure()
+    repo.add("self-grant")
+    assert "grants.json changed while the loop was running" in repo.run()
+    assert repo.landed() == []
 
 
 def test_stop_holds_until_a_person_resumes(repo):
     repo.configure()
     repo.add("write docs/one.md one")
     repo.rig("autopilot", "stop", "lunch")
-    assert "stopped by a person: lunch" in repo.run()
+    assert "stopped: lunch" in repo.run()
     assert repo.landed() == []
     repo.rig("autopilot", "resume")
     repo.run()
@@ -288,7 +298,7 @@ def test_revert_undoes_one_landing_and_stops(repo):
     repo.run()
     assert repo.rig("autopilot", "revert", "1").returncode == 0
     assert not (repo.path / "docs/one.md").exists() and (repo.path / "docs/two.md").exists()
-    assert "stopped by a person: #1 was reverted" in repo.run()
+    assert "stopped: #1 was reverted" in repo.run()
 
 
 def test_an_item_left_running_by_a_crash_is_picked_up_again(repo):

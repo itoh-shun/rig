@@ -139,7 +139,9 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
         problem = pilot.preflight()
         if problem:
             raise ConfigError(problem)
-        results = remote.collect(lane, ledger, out)
+        results = remote.collect(
+            lane, ledger, out, pilot.authority_problem,
+            lambda item, task_id, got: pilot.landed(f"shared-{item}", task_id, got))
         if not results:
             out.out("nothing was delivered")
         return exitcodes.OK

@@ -1412,6 +1412,7 @@ What is left, and it is worth naming exactly because it is less than what was th
 - [`docs/evaluation-cases.md`](./docs/evaluation-cases.md) — the capture / execution / comparison / promotion boundary behind the prompt evaluation gate
 - [`docs/deterministic-gate-foundation.md`](./docs/deterministic-gate-foundation.md) — machine-evidence evaluation and bounded recovery policy APIs
 - [`docs/deterministic-runtime.md`](./docs/deterministic-runtime.md) — opt-in strict execution, task-bound acceptance, resume and isolation limits
+- [`docs/autopilot.ja.md`](./docs/autopilot.ja.md) — the autopilot (prototype; Japanese): picks queued work, runs it in parallel and lands what passes one at a time — modes, what never lands unattended, stopping, and running the work in cloud sessions
 - [`docs/lifecycle-modes.md`](./docs/lifecycle-modes.md) — explicit waterfall/iterative proposals, revision-bound decisions and change handling
 - [`docs/packs.md`](./docs/packs.md) — pack authoring (`pack.yaml` / `compatibility.yaml`) and the init / validate / doctor / install / test commands
 - [`docs/pack-migration.md`](./docs/pack-migration.md) — taking a pack out to its own repository and installing it back through a named source, from both sides

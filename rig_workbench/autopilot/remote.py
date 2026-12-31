@@ -22,13 +22,14 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+from collections.abc import Callable
 
 from ..orchestrate import queueing
 from ..orchestrate.batch_surface import LANDING_TASKS
 from ..ports import Presenter
 from .config import Config, git, git_out
 from .judge import judge_task
-from .lane import HALT, LANDED, RETRY, Lane
+from .lane import HALT, LANDED, RETRY, Landing, Lane
 from .ledger import DELIVERED, Ledger, Refused
 
 RESULT_PREFIX = "claude/rig-"
@@ -88,8 +89,12 @@ def work_once(lane: Lane, ledger: Ledger, worker: str, lease_minutes: int,
         return f"#{ident} was not delivered: {exc}"
 
 
-def collect(lane: Lane, ledger: Ledger, out: Presenter) -> list[tuple[str, str]]:
-    """Land every delivery, one at a time. Returns `(item, what happened)`."""
+def collect(lane: Lane, ledger: Ledger, out: Presenter, stop: Callable[[], str],
+            landed: Callable[[str, str, Landing], None]) -> list[tuple[str, str]]:
+    """Land every delivery, one at a time. Returns `(item, what happened)`.
+
+    `stop` is asked before each one, and again just before `accept`. `landed` is told about
+    each landing, so that it can be undone like any other."""
     cfg = lane.cfg
     most = cfg.limits.max_attempts
     _follow(lane, ledger.remote)
@@ -97,7 +102,10 @@ def collect(lane: Lane, ledger: Ledger, out: Presenter) -> list[tuple[str, str]]
     _, doc = ledger.read()
     for item in [i for i in doc["items"] if i["status"] == DELIVERED]:
         ident, attempt = str(item["id"]), int(item["attempt"])
-        what = _collect_one(lane, ledger, item, most)
+        reason = stop()
+        if reason:
+            raise Refused(reason)
+        what = _collect_one(lane, ledger, item, most, stop, landed)
         out.out(f"#{ident} (attempt {attempt}): {what}")
         results.append((ident, what))
         if what.startswith("stopped"):
@@ -105,7 +113,8 @@ def collect(lane: Lane, ledger: Ledger, out: Presenter) -> list[tuple[str, str]]
     return results
 
 
-def _collect_one(lane: Lane, ledger: Ledger, item: dict, most: int) -> str:
+def _collect_one(lane: Lane, ledger: Ledger, item: dict, most: int, stop: Callable[[], str],
+                 landed: Callable[[str, str, Landing], None]) -> str:
     cfg: Config = lane.cfg
     ident, attempt, head = str(item["id"]), int(item["attempt"]), str(item["head"])
     proc, root = lane.proc, lane.root
@@ -133,8 +142,9 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, most: int) -> str:
     if not ok:
         ledger.settle(ident, attempt, reason=reason, max_attempts=most)
         return f"sent back: {reason}"
-    got = lane.land(task_id, ident)
+    got = lane.land(task_id, ident, stop=stop)
     if got.outcome == LANDED:
+        landed(ident, task_id, got)
         rc, _, err = git(proc, root, "push", "--quiet", ledger.remote,
                          f"{got.commit}:refs/heads/{cfg.branch}")
         if rc != 0:
