@@ -529,13 +529,16 @@ class Lane:
                 return Landing(HELD, why, patch=joined, sessions=sessions)
         # 4. the gate, on the joined commit
         rc, text = self.rig("wb", "gate", task_id)
-        status = LANDING_TASKS.gate_status(self._load(task_id, "acceptance.json"))
+        acceptance = self._load(task_id, "acceptance.json")
+        status = LANDING_TASKS.gate_status(acceptance)
         if status not in ("passed", "passed_with_warnings"):
             return Landing(RETRY, f"the acceptance gate is {status}:\n{text[-CHECK_TAIL:]}",
                            patch=joined, sessions=sessions)
         if status == "passed_with_warnings" and not (self.cfg.land_warnings or approved):
-            return Landing(HELD, "the acceptance gate passed with warnings", patch=joined,
-                           sessions=sessions)
+            warned = [f"{c.get('name')} ({c.get('detail') or 'no reason given'})"
+                      for c in acceptance.get("checks", []) if c.get("status") == "warning"]
+            return Landing(HELD, "the acceptance gate passed with warnings: " + "; ".join(warned),
+                           patch=joined, sessions=sessions)
         # 5. the project's check, on the joined commit
         head = git_out(self.proc, where, "rev-parse", "HEAD")
         state, reason = self.check(head)

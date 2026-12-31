@@ -19,7 +19,8 @@
   in a row have no "unlimited", and `autopilot revert` undoes one landing and stops the loop.
   `autopilot work` and `collect` let another machine, such as a Claude Code cloud session, take
   one item from a queue kept on a git branch; its result is verified from nothing where it
-  lands. Not yet run with a real model. Design and limits: `docs/autopilot.ja.md`.
+  lands. Run once with a real model, on a small practice repository and without the provider CLIs;
+  design and limits: `docs/autopilot.ja.md`.
 - **`queue go --only ID`** runs the named items and leaves the rest queued, and
   **`queue go --timeout SECONDS`** sets how long one provider session may take (600 by default).
 - **`merge_integration_branch`** is a known operation, `reversible` by default.

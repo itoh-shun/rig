@@ -445,10 +445,10 @@ class Autopilot:
             elif got.spent and queueing.queue_requeue(item, got.reason):
                 self.record("requeued", item=item, reason=got.reason)
         elif got.outcome == HELD:
-            self.ask(item, f"#{item} is ready but may not land on its own: {got.reason[:400]}",
+            self.ask(item, f"#{item} may not land on its own: {got.reason[:400]}",
                      [{"key": LAND, "label": "land it: I have read this change"},
                       {"key": DROP, "label": "do not land it, and take it out of the queue"}],
-                     LAND, [f"task {task_id}", f"read it with `rig-wb wb diff {task_id}`"],
+                     DROP, [f"task {task_id}", f"read it with `rig-wb wb diff {task_id}`"],
                      patch=got.patch, task_id=task_id)
         else:
             self.again(row, got.reason)
