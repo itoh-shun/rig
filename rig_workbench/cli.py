@@ -556,6 +556,11 @@ Sub-commands:
                                         orchestrate: per-persona detection rate across
                                         several repositories' run logs (read-only)
   queue add|list|go|done ...            orchestrate: queue backend
+  autopilot init|run|status|stop|resume|grant|revoke|revert|queue|work|collect
+                                        pick the next queued work, run it, and land it one at a
+                                        time (.rig/autopilot.json says how far it may go).
+                                        exit 0=nothing left or a limit / 1=stopped for a reason
+                                        a person should read / 2=could not run
   wb <cmd> ...                          workbench: new/step/gate/accept/discard/board/audit/stats/…
   dashboard [--out <html>] [--since ...]
                                         scripts/dashboard.py
@@ -743,6 +748,11 @@ def main() -> None:
         from . import design_constraints as design_constraints_mod
 
         sys.exit(design_constraints_mod.main(rest))
+    if sub == "autopilot":
+        from .autopilot import cli as autopilot_cli
+
+        autopilot_cli.main(rest)
+        return
     if sub == "design-markup":
         from . import design_markup as design_markup_mod
 

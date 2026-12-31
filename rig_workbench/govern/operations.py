@@ -35,6 +35,9 @@ DEFAULT_TIERS: dict[str, str] = {
     "push_work_branch": REVERSIBLE,
     "open_draft_pr": REVERSIBLE,
     "run_local_tests": REVERSIBLE,
+    # A branch that gathers finished work and ships nothing by itself. What leaves it for the
+    # default branch is `merge_default_branch`, which keeps its tier.
+    "merge_integration_branch": REVERSIBLE,
     "merge_default_branch": HARD_TO_REVERSE,
     "create_release_tag": HARD_TO_REVERSE,
     "apply_shared_migration": HARD_TO_REVERSE,

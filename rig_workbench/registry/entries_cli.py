@@ -261,6 +261,28 @@ CLI_CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        id="autopilot",
+        parent=None,
+        verb="autopilot",
+        intent="keep working through the queue without a person starting each batch and accepting each result",
+        preconditions=("git-repo", "autopilot-config"),
+        effect_line=(
+            "キューから次の仕事を選んで走らせ、mode が auto なら検査に通ったものを"
+            "決めたブランチへ 1 件ずつコミットします。work と collect は remote へ push します"
+        ),
+        effect_class=WRITES_WORKTREE,
+        network=NETWORK_ALWAYS,
+        flags=(
+            Flag(name="action", type="string", help="init, run, status, stop, resume, grant, revoke, revert, queue, work or collect"),
+            Flag(name="--watch", type="bool", help="run: wait for new work instead of ending"),
+        ),
+        exit_codes=(
+            ExitCode(code=0, meaning="nothing was left to run, or a declared limit was reached"),
+            ExitCode(code=1, meaning="it stopped for a reason a person should read"),
+            ExitCode(code=2, meaning="it could not run: no configuration, no grant, or an unreadable state"),
+        ),
+    ),
+    Capability(
         id="design-markup",
         parent=None,
         verb="design-markup",
