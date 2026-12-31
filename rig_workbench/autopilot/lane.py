@@ -561,7 +561,7 @@ class Lane:
         self._keep("landing.json", {"item": item_id, "task_id": task_id, "tip": tip,
                                     "tree": tree, "patch": joined, "approved": approved,
                                     "branch": self.cfg.branch, "push": self.cfg.push,
-                                    "rules": self.rules()})
+                                    "rules": self.rules(), "source": source})
         rc, text = self.rig("wb", "accept", task_id)
         if rc != 0:
             self.forget_intent()

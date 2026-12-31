@@ -15,6 +15,7 @@ import pytest
 
 from rig_workbench.autopilot import config, ledger as ledger_mod
 from rig_workbench.autopilot.lane import RETRY, AsAutopilot, Lane
+from rig_workbench.autopilot.ledger import Ledger
 from rig_workbench.orchestrate import queueing
 from rig_workbench.ports.local import LOCAL_FILES, OS_ENV, SUBPROCESS, SYSTEM_CLOCK
 
@@ -469,6 +470,34 @@ def test_an_item_cancelled_after_a_crash_does_not_come_back(host, monkeypatch): 
     repo.rig("queue", "cancel", "1")
     assert "is cancelled in its queue" in repo.run()
     assert host_main(host) == [] and repo.landed() == []
+
+
+def test_an_item_a_person_settled_after_a_crash_is_not_sent(host, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
+    repo = cut_before_the_push(host)
+    repo.rig("queue", "done", "1")
+    repo.run()
+    assert host_main(host) == [] and repo.landed() == []
+
+
+def test_a_later_attempt_does_not_let_the_earlier_one_through(host, monkeypatch):  # noqa: F811
+    """Another clone sent the first delivery back, and a worker delivered again."""
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
+    lander, one = host("lander"), host("one")
+    for repo in (lander, one):
+        repo.configure()
+    lander.rig("autopilot", "queue", "add", "write docs/one.md x", "--type", "documentation")
+    one.rig("autopilot", "work", "--worker", "one")
+    guard = pathlib.Path(host.bare) / "hooks" / "update"
+    guard.write_text('#!/bin/sh\n[ "$1" != refs/heads/rig/auto ]\n')
+    guard.chmod(0o755)
+    lander.rig("autopilot", "collect")
+    Ledger(host("other").path, SUBPROCESS, SYSTEM_CLOCK).settle("1", 1, reason="no")
+    assert "delivered on" in one.rig("autopilot", "work", "--worker", "one").stdout
+    guard.unlink()
+    out = lander.rig("autopilot", "collect").stdout
+    assert "[dropped] #shared-1" in out and "#1 (attempt 2): landed as" in out
+    assert lander.landed() == ["write docs/one.md x"]
 
 
 def test_a_queue_that_does_not_answer_leaves_the_delivery_for_the_next_collect(host):  # noqa: F811

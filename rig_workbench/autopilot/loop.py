@@ -49,6 +49,10 @@ WITHDRAWN = "withdrawn"
 REVERTED = "reverted"
 
 
+#: How `landed` marks a queue item, and how it tells its own mark from a person's.
+LANDED_NOTE = "landed as "
+
+
 def standing(rows: list[dict]) -> dict[str, dict]:
     """The landings that are still there, by item, oldest first."""
     found: dict[str, dict] = {}
@@ -233,11 +237,15 @@ class Autopilot:
             ident = item.removeprefix("shared-")
             ledger = Ledger(self.root, self.lane.proc, self.lane.clock, str(intent["push"]))
             row = next((i for i in ledger.read()[1]["items"] if str(i["id"]) == ident), {})
-            wanted = row.get("status") == DELIVERED
+            # This delivery, not a later attempt another clone sent for.
+            wanted = row.get("status") == DELIVERED and row.get("head") == intent["source"]
         else:
             row = self._item(item) or {}
+            # `queue done` by hand keeps the task and changes the note.
             wanted = row.get("status") == "done" and (
-                row.get("run") == self._run_name(item) or row.get("task_id") == task_id)
+                row.get("run") == self._run_name(item)
+                or (row.get("task_id") == task_id
+                    and str(row.get("note")).startswith(LANDED_NOTE)))
         return "" if wanted else f"#{item} is {row.get('status', 'gone')} in its queue by now"
 
     def may_not_land(self) -> str:
@@ -409,7 +417,7 @@ class Autopilot:
         if self._item(item):
             # A dependent reads this link to see whether the result was accepted, so it has to
             # name the task that landed, whatever the transcript last mentioned.
-            queueing.queue_set_status("local", item, "done", f"landed as {got.commit[:12]}", {},
+            queueing.queue_set_status("local", item, "done", f"{LANDED_NOTE}{got.commit[:12]}", {},
                                       task_id)
         self.record(LANDED, item=item, task_id=task_id, commit=got.commit, patch=got.patch,
                     branch=self.cfg.branch, push=self.cfg.push, operation=self.cfg.operation)
