@@ -22,20 +22,20 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from collections.abc import Callable
 
 from ..orchestrate import queueing
 from ..orchestrate.batch_surface import LANDING_TASKS
 from ..ports import Presenter
 from .config import Config, git, git_out
 from .judge import judge_task
-from .lane import HALT, LANDED, RETRY, Landing, Lane
+from .lane import HALT, LANDED, RETRY, Lane
 from .ledger import DELIVERED, Ledger, Refused
+from .loop import Autopilot
 
 RESULT_PREFIX = "claude/rig-"
 
 
-def _follow(lane: Lane, remote: str) -> None:
+def follow(lane: Lane, remote: str) -> None:
     """Put this clone on the landing branch as the remote has it. Fast-forward only."""
     branch = lane.cfg.branch
     git_out(lane.proc, lane.root, "fetch", "--quiet", "--no-tags", remote, f"refs/heads/{branch}")
@@ -54,7 +54,7 @@ def work_once(lane: Lane, ledger: Ledger, worker: str, lease_minutes: int,
     """Claim one item, run it, push it, report it. Returns what happened, in one line."""
     cfg = lane.cfg
     most = cfg.limits.max_attempts
-    _follow(lane, ledger.remote)
+    follow(lane, ledger.remote)
     item = ledger.claim(worker, lease_minutes, most)
     if item is None:
         return "nothing to take"
@@ -63,17 +63,15 @@ def work_once(lane: Lane, ledger: Ledger, worker: str, lease_minutes: int,
     local = queueing.queue_add("local", item["task"], {})
     if item.get("feedback"):
         queueing.queue_requeue(local["id"], item["feedback"])
-    args = ["queue", "go", "--only", str(local["id"]), "--max-parallel", "1",
-            "--provider", cfg.provider, "--verifier-provider", cfg.judge]
-    if cfg.provider_cmd:
-        args += ["--provider-cmd", cfg.provider_cmd]
     queue_run = f"{local['id']}.1"
-    lane.rig(*args, timeout=lease_minutes * 60, queue_run=queue_run)
+    # Ends before the lease does, so that this worker is still the one who may say so.
+    rc, text = lane.run_item(str(local["id"]), queue_run, timeout=lease_minutes * 54)
     row = next(i for i in queueing._local_load()["items"] if i["id"] == local["id"])
     task_id = lane.task_of(queue_run)
     try:
         if row.get("status") != "done" or not task_id:
-            reason = str(row.get("note") or "the run registered no single rig task")
+            reason = (text if rc == 124 else str(row.get("note") or "")
+                      or "the run registered no single rig task")
             ledger.give_up(ident, worker, attempt, reason, most)
             return f"#{ident} did not finish: {reason}"
         head = git_out(lane.proc, lane.root, "rev-parse", f"refs/heads/rig/{task_id}^{{commit}}")
@@ -89,23 +87,27 @@ def work_once(lane: Lane, ledger: Ledger, worker: str, lease_minutes: int,
         return f"#{ident} was not delivered: {exc}"
 
 
-def collect(lane: Lane, ledger: Ledger, out: Presenter, stop: Callable[[], str],
-            landed: Callable[[str, str, Landing], None]) -> list[tuple[str, str]]:
+def collect(lane: Lane, ledger: Ledger, out: Presenter, pilot: Autopilot) -> list[tuple[str, str]]:
     """Land every delivery, one at a time. Returns `(item, what happened)`.
 
-    `stop` is asked before each one, and again just before `accept`. `landed` is told about
-    each landing, so that it can be undone like any other."""
-    cfg = lane.cfg
-    most = cfg.limits.max_attempts
-    _follow(lane, ledger.remote)
+    `pilot` is what a local run answers to: the person's stop and grant, asked before each
+    delivery and again just before `accept`, the limits, and the log a landing is undone from.
+    """
+    follow(lane, ledger.remote)
     results: list[tuple[str, str]] = []
     _, doc = ledger.read()
     for item in [i for i in doc["items"] if i["status"] == DELIVERED]:
         ident, attempt = str(item["id"]), int(item["attempt"])
-        reason = stop()
+        reason = pilot.authority_problem()
         if reason:
             raise Refused(reason)
-        what = _collect_one(lane, ledger, item, most, stop, landed)
+        # One session judges the delivery, and one more if joining the tip alters it.
+        reason = pilot.limit_problem() or ("" if pilot.sessions_left() > 1 else "limit: sessions")
+        if reason:
+            out.out(f"#{ident} and what follows it wait for the next collect ({reason})")
+            break
+        what = _collect_one(lane, ledger, item, pilot)
+        pilot.in_a_row = 0 if what.startswith("landed") else pilot.in_a_row + 1
         out.out(f"#{ident} (attempt {attempt}): {what}")
         results.append((ident, what))
         if what.startswith("stopped"):
@@ -113,11 +115,15 @@ def collect(lane: Lane, ledger: Ledger, out: Presenter, stop: Callable[[], str],
     return results
 
 
-def _collect_one(lane: Lane, ledger: Ledger, item: dict, most: int, stop: Callable[[], str],
-                 landed: Callable[[str, str, Landing], None]) -> str:
+def _collect_one(lane: Lane, ledger: Ledger, item: dict, pilot: Autopilot) -> str:
     cfg: Config = lane.cfg
     ident, attempt, head = str(item["id"]), int(item["attempt"]), str(item["head"])
-    proc, root = lane.proc, lane.root
+    proc, root, most = lane.proc, lane.root, cfg.limits.max_attempts
+    earlier = lane.commit_with(f"Rig-Source: {head}", lane.remote_tip())
+    if earlier:
+        # It landed, and the ledger was not told: that push failed, or the process ended.
+        ledger.settle(ident, attempt, landed=earlier)
+        return f"landed earlier as {earlier[:12]}"
     git_out(proc, root, "fetch", "--quiet", "--no-tags", ledger.remote,
             f"refs/heads/{item['branch']}")
     if git_out(proc, root, "rev-parse", "FETCH_HEAD") != head:
@@ -138,18 +144,16 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, most: int, stop: Callab
     where = pathlib.Path(task["worktree_path"])
     # From where the worker started, not from today's tip: work that landed meanwhile is not
     # something this change removed.
+    pilot.sessions += 1
     ok, reason = judge_task(lane, cfg, task_id, where, LANDING_TASKS.effective_base(root, task))
     if not ok:
         ledger.settle(ident, attempt, reason=reason, max_attempts=most)
         return f"sent back: {reason}"
-    got = lane.land(task_id, ident, stop=stop)
+    got = lane.land(task_id, f"shared-{ident}", stop=pilot.authority_problem, source=head)
+    pilot.sessions += got.sessions
+    if got.commit:
+        pilot.landed(f"shared-{ident}", task_id, got)
     if got.outcome == LANDED:
-        landed(ident, task_id, got)
-        rc, _, err = git(proc, root, "push", "--quiet", ledger.remote,
-                         f"{got.commit}:refs/heads/{cfg.branch}")
-        if rc != 0:
-            return f"stopped: landed here as {got.commit[:12]}, but the push was refused: " \
-                   f"{err.strip()[:200]}"
         ledger.settle(ident, attempt, landed=got.commit)
         return f"landed as {got.commit[:12]}"
     if got.outcome == RETRY:

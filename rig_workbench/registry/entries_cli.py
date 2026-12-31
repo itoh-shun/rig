@@ -730,6 +730,8 @@ CLI_CAPABILITIES: tuple[Capability, ...] = (
             Flag(name="--depends-on", type="string-list", help="a task this one waits for, repeatable"),
             Flag(name="--dependency-policy", type="choice", help="what a dependency has to have reached before this task may run",
                  choices=("accepted",), default="accepted"),
+            Flag(name="--only", type="string-list", help="`go` runs just this item, repeatable; the rest stay queued"),
+            Flag(name="--timeout", type="int", help="seconds one provider session of `go` may take", default=600),
         ),
         exit_codes=(_OK, _REJECTED, _ERROR),
     ),

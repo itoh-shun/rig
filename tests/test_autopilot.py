@@ -305,7 +305,7 @@ def test_an_item_left_running_by_a_crash_is_picked_up_again(repo):
     repo.configure()
     repo.add("write docs/one.md one")
     doc = json.loads((repo.path / ".rig/queue.json").read_text())
-    doc["items"][0]["status"] = "running"
+    doc["items"][0].update(status="running", run="1.1")
     (repo.path / ".rig/queue.json").write_text(json.dumps(doc))
     log = repo.path / ".rig/autopilot/log.jsonl"
     log.parent.mkdir(parents=True)

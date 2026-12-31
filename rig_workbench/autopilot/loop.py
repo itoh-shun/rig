@@ -29,7 +29,7 @@ from ..orchestrate.providers import run_provider
 from ..ports import Presenter
 from . import config, scheduler
 from .config import ConfigError
-from .lane import HALT, HELD, LANDED, Landing, Lane
+from .lane import HALT, HELD, LANDED, Landing, Lane, as_autopilot
 
 #: The two questions the loop puts in the decision inbox, and what each answer does.
 LAND = "LAND"
@@ -167,7 +167,10 @@ class Autopilot:
 
     def preflight(self) -> str:
         """What has to be true before the first run, so that a later failure means something."""
-        problem = self.authority_problem() or self.lane.branch_problem()
+        problem = (self.authority_problem() or self.finish_interrupted()
+                   or self.lane.branch_problem())
+        if not problem and self.cfg.push:
+            problem = self.lane.follow()
         if problem:
             return problem
         if self.cfg.mode == "auto":
@@ -177,13 +180,37 @@ class Autopilot:
                         "so a person lands here")
             if tier == "irreversible":
                 return f"{self.cfg.operation} is irreversible here ({source}); a person lands"
-            ok, reason = self.lane.check(self.root)
-            problem = self.lane.branch_problem()
-            if ok and problem:
-                return f"the check leaves files behind in the checkout: {problem}"
-            if not ok:
-                return f"{self.cfg.branch} does not pass its own check to begin with. {reason}"
+            state, reason = self.lane.check("HEAD")
+            if state != "passed":
+                return (f"{self.cfg.branch} does not pass its own check to begin with (it runs in "
+                        f"a fresh checkout, so it has to install what it needs). {reason}")
         self.expected_tip = self.lane.tip()
+        return ""
+
+    def finish_interrupted(self) -> str:
+        """A landing the last process did not see through: put on record, or given back.
+
+        Asked after `authority_problem`, and only in the mode that lands: finishing a push is
+        landing, whoever started it.
+        """
+        if self.cfg.mode != "auto":
+            return ""
+        intent, commit, problem = self.lane.interrupted()
+        if problem or not intent:
+            return problem
+        item = str(intent["item"])
+        if commit:
+            if not intent.get("recorded"):
+                got = Landing(HALT, "", commit=commit, patch=str(intent["patch"]))
+                self.landed(item, str(intent["task_id"]), got, bool(intent["approved"]))
+            problem = self.lane.finish_push(commit) if self.cfg.push else ""
+            if not problem:
+                self.lane.forget_intent()
+            return problem
+        why = "the autopilot stopped between accepting this and committing it"
+        if self._item(item) and queueing.queue_requeue(item, why):
+            self.record("requeued", item=item, reason=why)
+        self.lane.forget_intent()
         return ""
 
     def _tier(self) -> tuple[str, str]:
@@ -215,12 +242,16 @@ class Autopilot:
             if state["status"] == decisions.OPEN:
                 continue
             choice = state["choice"] if state["status"] == decisions.ANSWERED else DROP
+            if choice == LAND and self.cfg.mode != "auto":
+                continue  # nothing lands in this mode; the answer keeps
             self.record("answered", item=item, decision=did, choice=choice,
                         by=(state.get("answer") or {}).get("by"))
             if choice == LAND:
                 row = self._item(item)
-                if row:
+                if row and self._ours(row) and self._steady():
                     self.settle(row, approved_patch=patch)
+                if self.halted:
+                    return
             elif choice == RETRY:
                 queueing.queue_requeue(item, (self._item(item) or {}).get("feedback") or "")
             else:
@@ -256,6 +287,18 @@ class Autopilot:
         except (OSError, ValueError):
             return False
 
+    def _ours(self, row: dict) -> bool:
+        """Whether this status is what the item's latest attempt reported. A status somebody
+        set by hand, or that belongs to an attempt since replaced, carries no such name."""
+        item = str(row.get("id"))
+        return (item in self.attempts and item not in self.open_runs
+                and row.get("run") == self._run_name(item))
+
+    def _run_ended(self, item: str, note: str) -> None:
+        """Our run is over and said nothing. The queue refuses this if the item is not ours."""
+        if (self._item(item) or {}).get("status") == "running":
+            queueing.queue_set_status("local", item, "failed", note, {"run": self._run_name(item)})
+
     def finished(self) -> list[dict]:
         """Items this autopilot ran, whose result nobody has settled yet.
 
@@ -264,15 +307,12 @@ class Autopilot:
         """
         states = ("done", "failed") if self.cfg.mode == "auto" else ("failed",)
         return [i for i in self._items() if i.get("status") in states
-                and str(i.get("id")) in self.attempts
-                and str(i.get("id")) not in self.asked and not self._landed(i)]
+                and self._ours(i) and str(i.get("id")) not in self.asked and not self._landed(i)]
 
     def recover(self) -> None:
         """Items an earlier autopilot started and never saw the end of."""
         for item in self.open_runs:
-            if (self._item(item) or {}).get("status") == "running":
-                queueing.queue_set_status("local", item, "failed",
-                                          "the autopilot that ran this stopped before it ended", {})
+            self._run_ended(item, "the autopilot that ran this stopped before it ended")
             self.record("ran", item=item, reason="recovered after a restart")
 
     def again(self, row: dict, reason: str) -> None:
@@ -291,14 +331,24 @@ class Autopilot:
                  [reason[:500]])
 
     def landed(self, item: str, task_id: str, got: Landing, by_person: bool = False) -> None:
+        """Put a landing on record. One the remote refused stays open, to be finished later."""
         self.landings += 1
         self.expected_tip = got.commit
+        if self._item(item):
+            # A dependent reads this link to see whether the result was accepted, so it has to
+            # name the task that landed, whatever the transcript last mentioned.
+            queueing.queue_set_status("local", item, "done", f"landed as {got.commit[:12]}", {},
+                                      task_id)
         self.record(LANDED, item=item, task_id=task_id, commit=got.commit, patch=got.patch,
                     branch=self.cfg.branch, operation=self.cfg.operation)
         LANDING_TASKS.audit(self.root, {
             "ts": self.lane.clock.stamp(), "action": "autopilot_landed", "task_id": task_id,
             "commit": got.commit, "branch": self.cfg.branch, "scope": self.cfg.scope,
             "operation": self.cfg.operation, "approved_by_person": by_person})
+        if got.outcome == LANDED:
+            self.lane.forget_intent()
+        else:
+            self.lane.recorded()
 
     def settle(self, row: dict, approved_patch: str = "") -> None:
         """Decide one finished item: land it, send it back, or ask."""
@@ -311,13 +361,13 @@ class Autopilot:
         self.sessions += got.sessions
         if got.outcome == LANDED:
             self.in_a_row = 0
-            # A dependent reads this link to see whether the result was accepted, so it has to
-            # name the task that landed, whatever the transcript last mentioned.
-            queueing.queue_set_status("local", item, "done", f"landed as {got.commit[:12]}", {},
-                                      task_id)
             self.landed(item, task_id, got, bool(approved_patch))
         elif got.outcome == HALT:
             self.halted = got.reason
+            if got.commit:  # committed here, refused by the remote: on record, and not hidden
+                self.landed(item, task_id, got, bool(approved_patch))
+            elif got.spent and queueing.queue_requeue(item, got.reason):
+                self.record("requeued", item=item, reason=got.reason)
         elif got.outcome == HELD:
             self.ask(item, f"#{item} is ready but may not land on its own: {got.reason[:400]}",
                      [{"key": LAND, "label": "land it: I have read this change"},
@@ -341,7 +391,10 @@ class Autopilot:
         if self.cfg.scheduler == "model" and len(runnable) > 1:
             self.sessions += 1
             rc, text = run_provider(self.cfg.judge, "verifier", scheduler.prompt(brief),
-                                    {"provider_cmd": self.cfg.provider_cmd}, persona="scheduler")
+                                    {"provider_cmd": self.cfg.provider_cmd,
+                                     "env": as_autopilot(self.lane.env),
+                                     "timeout": self.cfg.limits.session_timeout_minutes * 60},
+                                    persona="scheduler")
             chosen, problem = scheduler.parse_orders(text, brief)
             if rc != 0 or problem:
                 self.record("schedule_fallback", reason=problem or f"the scheduler exited {rc}")
@@ -370,13 +423,6 @@ class Autopilot:
             self.record("supplied", item=str(made["id"]), reason=key)
             added += 1
         return added > 0
-
-    def execute(self, item: str, queue_run: str) -> tuple[int, str]:
-        args = ["queue", "go", "--only", item, "--max-parallel", "1",
-                "--provider", self.cfg.provider, "--verifier-provider", self.cfg.judge]
-        if self.cfg.provider_cmd:
-            args += ["--provider-cmd", self.cfg.provider_cmd]
-        return self.lane.rig(*args, queue_run=queue_run)
 
     # ── the loop ────────────────────────────────────────────────────────────────────────
     def run(self, watch: bool = False, poll_seconds: float = 30.0) -> str:
@@ -412,7 +458,7 @@ class Autopilot:
                         item = str(row["id"])
                         self.sessions += 2
                         self.record("dispatched", item=item, reason=str(row.get("task"))[:200])
-                        running[pool.submit(self.execute, item, self._run_name(item))] = item
+                        running[pool.submit(self.lane.run_item, item, self._run_name(item))] = item
                     if not running and not picks and not self.halted:
                         if self.sessions_left() < 2:
                             why = f"limit: {self.cfg.limits.max_sessions} sessions"
@@ -432,9 +478,7 @@ class Autopilot:
                 for future in done:
                     item = running.pop(future)
                     error = future.exception()
-                    if (self._item(item) or {}).get("status") == "running":
-                        queueing.queue_set_status("local", item, "failed",
-                                                  "the run ended without a result", {})
+                    self._run_ended(item, "the run ended without a result")
                     self.record("ran", item=item, reason=str(error)[:300] if error else "")
         if "changed while the loop was running" in why:
             self.lane.files.write_text(stop_path(self.root), why + "\n")
@@ -443,11 +487,21 @@ class Autopilot:
 
     def _settle_finished(self) -> None:
         for row in self.finished():
-            if self.halted or self.authority_problem() or self.limit_problem():
-                return
-            tip = self.lane.tip()
-            if self.cfg.mode == "auto" and tip != self.expected_tip:
-                self.halted = (f"{self.cfg.branch} moved to {tip[:12]} and the autopilot did "
-                               "not move it")
+            if (self.halted or self.authority_problem() or self.limit_problem()
+                    or not self._steady()):
                 return
             self.settle(row)
+
+    def _steady(self) -> bool:
+        """Whether the branch is where the loop left it. If not, `halted` says why."""
+        if self.cfg.push:
+            # Other people land here too. What the remote says is where this clone goes, and
+            # anything this clone has that the remote does not stops the loop.
+            self.halted = self.lane.follow()
+            if self.halted:
+                return False
+            self.expected_tip = self.lane.remote_tip()
+        tip = self.lane.tip()
+        if self.cfg.mode == "auto" and tip != self.expected_tip:
+            self.halted = f"{self.cfg.branch} moved to {tip[:12]} and the autopilot did not move it"
+        return not self.halted

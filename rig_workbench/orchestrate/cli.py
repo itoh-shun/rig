@@ -65,7 +65,7 @@ The model does each step's "work", but this runner decides "what happens next":
                                      or conversation. Bound into run-state; never inferred from goal text.
   queue <add|list|go|done|retry|cancel> [--backend local|github|gitlab] [--repo owner/repo]
         [--provider P] [--verifier-provider P] [--provider-cmd C] [--max-parallel N]
-        [--depends-on ID] [--dependency-policy accepted]
+        [--depends-on ID] [--dependency-policy accepted] [--only ID] [--timeout SECONDS]
                                      Line several tasks up and work through them without babysitting each
                                      one. add / list / done / retry / cancel are bookkeeping; `go` runs each
                                      task for real — its own worktree, a provider, and the gate

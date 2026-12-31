@@ -9,6 +9,7 @@ import datetime
 import json
 import pathlib
 import subprocess
+import sys
 
 import pytest
 
@@ -174,6 +175,76 @@ def test_two_workers_run_and_one_lander_lands(host):
     run = next((lander.path / ".rig/runs").glob("rig-*"))
     claims = json.loads((run / "task.json").read_text())["import"]
     assert claims["claims_gate_effect"] == "none"
+
+
+def on_main(repo: Repo, **changes) -> None:
+    """The shape a repository gets from `init`: straight onto the default branch, pushed."""
+    repo.git("checkout", "-q", "main")
+    repo.configure(branch="main", push="origin", **changes)
+
+
+def host_main(host) -> list[str]:
+    done = subprocess.run(["git", "log", "--reverse", "--format=%s", "start..main"], cwd=host.bare,
+                          capture_output=True, text=True, check=True)
+    return done.stdout.splitlines()
+
+
+def test_init_lands_on_the_default_branch_and_waits_for_the_grant(host):
+    repo = host("a")
+    repo.git("remote", "set-head", "origin", "main")
+    done = repo.rig("autopilot", "init", "--check", "true", "--push", "origin")
+    assert "nothing lands on main until a person allows it" in done.stdout, done.stderr
+    doc = json.loads((repo.path / ".rig/autopilot.json").read_text())
+    assert (doc["mode"], doc["branch"], doc["scope"]) == ("auto", "main", "all")
+    repo.git("checkout", "-q", "main")
+    assert "needs a person's grant" in repo.run()
+
+
+def test_with_a_grant_work_reaches_the_remote_default_branch(host):
+    repo = host("a")
+    on_main(repo)
+    repo.add("write docs/one.md one")
+    repo.add("write docs/one.md two", "1")
+    repo.run()
+    assert host_main(host) == []
+    repo.rig("autopilot", "grant", "--branch", "main", "--scope", "all", "--days", "1")
+    repo.run()
+    assert host_main(host) == ["write docs/one.md one", "write docs/one.md two"]
+    repo.rig("autopilot", "revert", "2")
+    assert host_main(host)[-1].startswith("Revert ")
+
+
+def test_what_a_person_pushes_meanwhile_is_built_on_and_not_overwritten(host):
+    """The project's check pushes from another clone the first time it runs, which is the
+    longest and most likely moment for somebody else to land."""
+    repo, other = host("a"), host("b")
+    other.git("checkout", "-q", "main")
+    script = (f"import pathlib,subprocess,os\n"
+              f"flag=pathlib.Path({str(other.path / '.git/pushed')!r})\n"
+              f"if pathlib.Path('docs/one.md').exists() and not flag.exists():\n"
+              f"    flag.write_text('x')\n"
+              f"    pathlib.Path({str(other.path / 'person.md')!r}).write_text('p')\n"
+              f"    for a in (['add','-A'],['commit','-qm','a person'],['push','-q','origin','main']):\n"
+              f"        subprocess.run(['git',*a],cwd={str(other.path)!r},check=True)\n")
+    on_main(repo, check=[sys.executable, "-c", script])
+    repo.rig("autopilot", "grant", "--branch", "main", "--scope", "all", "--days", "1")
+    repo.add("write docs/one.md one")
+    repo.run()
+    assert host_main(host) == ["a person", "write docs/one.md one"]
+
+
+def test_a_push_the_host_refuses_stops_the_loop_and_says_so(host):
+    repo = host("a")
+    hook = pathlib.Path(host.bare) / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho protected branch >&2\nexit 1\n")
+    hook.chmod(0o755)
+    on_main(repo, max_parallel=1)
+    repo.rig("autopilot", "grant", "--branch", "main", "--scope", "all", "--days", "1")
+    repo.add("write docs/one.md one")
+    repo.add("write docs/two.md two")
+    assert "the push was refused" in repo.run()
+    assert repo.queue()["2"]["status"] == "queued"
+    assert host_main(host) == []
 
 
 def test_a_delivered_branch_that_moved_is_sent_back(host):

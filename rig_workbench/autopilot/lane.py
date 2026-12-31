@@ -9,9 +9,10 @@ one landed:
     2. the current tip is merged into the task's branch
     3. if that altered the change itself, the change is judged again
     4. the gate's sensors run again on the joined commit
-    5. the project's own check runs on the joined tree
+    5. the project's own check runs in a fresh checkout of the joined commit
     6. `wb accept`, never with `--force`
-    7. the tree about to be committed is the tree that was checked, or everything stops
+    7. the tree that was committed is the tree that was checked, or it is undone and
+       everything stops
 
 **A refusal is one of three things**, and the caller treats them differently: `retry` (the
 work is stale or fails the check; another attempt can fix it), `held` (a person has to look)
@@ -25,6 +26,7 @@ import json
 import pathlib
 import re
 import sys
+import tempfile
 from collections.abc import Callable
 
 from ..orchestrate.batch_surface import LANDING_TASKS
@@ -36,9 +38,31 @@ LANDED = "landed"
 RETRY = "retry"
 HELD = "held"
 HALT = "halt"
+#: Somebody else moved the remote branch while this change was being checked. Internal: the
+#: lane starts that change again on the new tip, and gives up into `retry`.
+STALE = "stale"
+REMOTE_TRIES = 3
 
 CHECK_TAIL = 3000
 _TASK_ID = re.compile(r"^rig-\d{8}-\d{6}-[a-z0-9][a-z0-9-]*$")
+
+
+def as_autopilot(env: Env) -> dict[str, str]:
+    """The environment of everything the autopilot starts. `RIG_INVOKER` is what lets the
+    commands a person alone may run (`decision answer`, `autopilot grant`) refuse it."""
+    return {**env.snapshot(), "RIG_INVOKER": INVOKER}
+
+
+@dataclasses.dataclass(frozen=True)
+class AsAutopilot:
+    """A process runner whose every child can be told from a person: the project's check and a
+    git hook run code from the change being landed, just as a session does."""
+    proc: ProcessRunner
+    env: Env
+
+    def run(self, argv, **options):
+        options.setdefault("env", as_autopilot(self.env))
+        return self.proc.run(argv, **options)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -48,6 +72,9 @@ class Landing:
     commit: str = ""
     patch: str = ""
     sessions: int = 0
+    #: `accept` took the task and no commit came of it. The item needs a new run: left as it
+    #: is, the queue would call it accepted and let its dependents start without it.
+    spent: bool = False
 
 
 #: `(task_id, worktree, base) -> (passed, reason)`: an independent verifier judging one change.
@@ -67,15 +94,94 @@ class Lane:
     # ── rig's own commands, as separate processes ───────────────────────────────────────
     def rig(self, *args: str, queue_run: str = "",
             timeout: float | None = None) -> tuple[int, str]:
-        """Run a rig command as the autopilot. `RIG_INVOKER` is what lets the commands a
-        person alone may run (`decision answer`, `autopilot grant`) refuse this process and
-        everything it starts."""
-        env = {**self.env.snapshot(), "RIG_INVOKER": INVOKER}
+        """Run a rig command as the autopilot."""
+        env = as_autopilot(self.env)
         if queue_run:
             env["RIG_QUEUE_RUN"] = queue_run
-        done = self.proc.run([sys.executable, "-m", "rig_workbench.cli", *args],
-                             cwd=self.root, env=env, timeout=timeout)
+        try:
+            done = self.proc.run([sys.executable, "-m", "rig_workbench.cli", *args],
+                                 cwd=self.root, env=env, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 - a timeout is an answer here, not a crash
+            return 124, f"rig {args[0]} did not finish: {type(exc).__name__}"
         return done.returncode, (done.stdout + done.stderr)
+
+    def run_item(self, item: str, queue_run: str,
+                 timeout: float | None = None) -> tuple[int, str]:
+        """Write and verify one queued item: two provider sessions, in its own worktree."""
+        args = ["queue", "go", "--only", item, "--max-parallel", "1", "--provider",
+                self.cfg.provider, "--verifier-provider", self.cfg.judge, "--timeout",
+                str(self.cfg.limits.session_timeout_minutes * 60)]
+        if self.cfg.provider_cmd:
+            args += ["--provider-cmd", self.cfg.provider_cmd]
+        return self.rig(*args, queue_run=queue_run, timeout=timeout)
+
+    # ── what the lane writes down ───────────────────────────────────────────────────────
+    def _note(self, name: str) -> dict:
+        """RuntimeError when it is there and cannot be read: a verdict that was lost is not
+        the same as one that was never needed."""
+        path = state_dir(self.root) / name
+        try:
+            value = json.loads(self.files.read_text(path)) if self.files.is_file(path) else {}
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(f"{path.relative_to(self.root)} cannot be read: {exc}") from exc
+        if not isinstance(value, dict):
+            raise RuntimeError(f"{path.relative_to(self.root)} is not an object")
+        return value
+
+    def _keep(self, name: str, value: dict) -> None:
+        path = state_dir(self.root) / name
+        self.files.mkdir(path.parent)
+        self.files.write_text(path, json.dumps(value, indent=1))
+
+    # ── a landing that was cut short ────────────────────────────────────────────────────
+    def forget_intent(self) -> None:
+        """The landing under way is over: on record, and where it was going."""
+        self._keep("landing.json", {})
+
+    def recorded(self) -> None:
+        """The landing under way is on record, and the remote does not have it yet."""
+        self._keep("landing.json", {**self._note("landing.json"), "recorded": True})
+
+    def interrupted(self) -> tuple[dict, str, str]:
+        """`(what was being landed, its commit if there is one, a problem)`.
+
+        `accept`, the commit and the push are three steps, and a process can die between them.
+        What the last one left is measured again as the lane would have measured it. It is
+        thrown away only when it is, to the byte, what the lane made: the same content is
+        still on the task's branch.
+        """
+        intent = self._note("landing.json")
+        if not intent:
+            return {}, "", ""
+        tip, what = str(intent["tip"]), f"a landing of {intent['task_id']} was cut short"
+        rc, branch, _ = git(self.proc, self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+        if rc != 0 or branch.strip() != intent["branch"] or self.cfg.branch != intent["branch"]:
+            return intent, "", f"{what} on {intent['branch']}; finish it there first"
+        if intent["push"] != self.cfg.push:
+            return intent, "", (f"{what}. It was going to {intent['push'] or 'this clone only'}, and "
+                                "this command lands somewhere else")
+        commit = self.commit_with(f"Rig-Task: {intent['task_id']}", f"{tip}..HEAD")
+        if commit:
+            made = git_out(self.proc, self.root, "rev-parse", f"{commit}^{{tree}}", f"{commit}^")
+            if made.split() == [intent["tree"], tip]:
+                return intent, commit, ""
+            if self.tip() != commit or self._dirty():
+                return intent, "", (f"{what}: {commit[:12]} is not what was checked, and there is "
+                                    "other work on top of it")
+            git_out(self.proc, self.root, "reset", "--quiet", "--hard", tip)
+        elif self._dirty():
+            ours = (self.tip() == tip
+                    and git_out(self.proc, self.root, "write-tree") == intent["tree"]
+                    and git(self.proc, self.root, "diff", "--quiet")[0] == 0)
+            if not ours:
+                return intent, "", f"{what}, and this checkout holds changes that are not it"
+            git_out(self.proc, self.root, "reset", "--quiet", "--hard", "HEAD")
+        return intent, "", ""
+
+    def commit_with(self, trailer: str, where: str = "HEAD") -> str:
+        """The commit whose message carries that line, or an empty string."""
+        return git_out(self.proc, self.root, "log", "-n", "1", "--format=%H", "--basic-regexp",
+                       f"--grep=^{trailer}$", where)
 
     def task_of(self, queue_run: str) -> str:
         """The task that run registered, or an empty string when it is not exactly one.
@@ -103,6 +209,9 @@ class Lane:
         if rc != 0 or name.strip() != self.cfg.branch:
             return (f"this checkout is on {name.strip() or 'no branch'}, not {self.cfg.branch}. "
                     f"Give the autopilot a clone of its own with {self.cfg.branch} checked out")
+        return self._dirty()
+
+    def _dirty(self) -> str:
         dirty = [line for line in
                  git_out(self.proc, self.root, "status", "--porcelain").splitlines()
                  if not line.strip().startswith("?? .rig/")]
@@ -111,27 +220,77 @@ class Lane:
                     f"clone nobody else is working in")
         return ""
 
-    # ── the check, and what it has already answered ─────────────────────────────────────
-    def _checked(self) -> dict:
-        path = state_dir(self.root) / "checked-trees.json"
-        try:
-            value = json.loads(self.files.read_text(path)) if self.files.is_file(path) else {}
-        except (OSError, ValueError):
-            value = {}
-        return value if isinstance(value, dict) else {}
+    # ── the remote, when landings are pushed ────────────────────────────────────────────
+    def remote_tip(self) -> str:
+        """The remote branch's commit, fetched. RuntimeError when it cannot be read."""
+        git_out(self.proc, self.root, "fetch", "--quiet", "--no-tags", self.cfg.push,
+                f"refs/heads/{self.cfg.branch}")
+        return git_out(self.proc, self.root, "rev-parse", "FETCH_HEAD")
 
-    def check(self, where: pathlib.Path) -> tuple[bool, str]:
-        """Run the project's check, unless this exact tree already passed this exact command.
+    def follow(self) -> str:
+        """Bring this clone's branch up to the remote's. Fast-forward only; returns a problem."""
+        try:
+            self.remote_tip()
+            git_out(self.proc, self.root, "merge", "--quiet", "--ff-only", "FETCH_HEAD")
+        except RuntimeError as exc:
+            return f"{self.cfg.branch} cannot follow {self.cfg.push}: {exc}"
+        return ""
+
+    def finish_push(self, commit: str) -> str:
+        """Push a landing that was committed and never sent. That commit and nothing else."""
+        if git(self.proc, self.root, "merge-base", "--is-ancestor", commit,
+               self.remote_tip())[0] == 0:
+            return ""
+        if self.tip() != commit:
+            return (f"{commit[:12]} landed here and is not on {self.cfg.push} yet, and there are "
+                    "commits on top of it that the autopilot did not make")
+        problem = self.publish()
+        return f"{commit[:12]} landed here and {self.cfg.push} refused it: {problem}" if problem else ""
+
+    def publish(self) -> str:
+        """Push the branch, never forced. Returns a problem, or an empty string."""
+        rc, out, err = git(self.proc, self.root, "push", "--quiet", self.cfg.push,
+                           f"HEAD:refs/heads/{self.cfg.branch}")
+        return "" if rc == 0 else (err or out).strip()[:400]
+
+    # ── the check, and what it has already answered ─────────────────────────────────────
+    def check(self, commit: str) -> tuple[str, str]:
+        """Run the project's check on a commit, unless its tree already passed this command.
+        Returns `passed`, `failed` or `dirty`, and why.
+
+        It runs in a checkout made for it and thrown away. The worktree the change was written
+        in keeps its ignored files, and so does this clone, whose `node_modules` a tool would
+        find from any directory below it; a check that passes there may be passing on something
+        that never lands. The price is that the command has to install what it needs.
 
         Only a pass is remembered, and only for a whole tree. Skipping the parts a change did
         not touch would need to know what each test reads; the tree is the one key that needs
         no such guess.
         """
-        tree = git_out(self.proc, where, "rev-parse", "HEAD^{tree}")
+        tree = git_out(self.proc, self.root, "rev-parse", f"{commit}^{{tree}}")
         key = json.dumps(self.cfg.check)
-        seen = self._checked()
+        seen = self._note("checked-trees.json")
         if seen.get(tree) == key:
-            return True, f"tree {tree[:12]} already passed"
+            return "passed", f"tree {tree[:12]} already passed"
+        with tempfile.TemporaryDirectory(prefix="rig-check-", ignore_cleanup_errors=True) as made:
+            where = pathlib.Path(made).resolve() / self.root.name
+            git_out(self.proc, self.root, "worktree", "add", "--quiet", "--detach", str(where),
+                    commit)
+            try:
+                ok, reason = self._run_check(where)
+                left = git_out(self.proc, where, "status", "--porcelain") if ok else ""
+            finally:
+                git(self.proc, self.root, "worktree", "remove", "--force", str(where))
+        git(self.proc, self.root, "worktree", "prune")
+        if not ok:
+            return "failed", reason
+        if left:
+            return "dirty", ("the check changes files that are not ignored, so what it measured "
+                             f"is not what would land: {left.splitlines()[0]}")
+        self._keep("checked-trees.json", dict([*seen.items(), (tree, key)][-200:]))
+        return "passed", ""
+
+    def _run_check(self, where: pathlib.Path) -> tuple[bool, str]:
         try:
             done = self.proc.run(list(self.cfg.check), cwd=where,
                                  timeout=self.cfg.limits.check_timeout_minutes * 60)
@@ -142,10 +301,25 @@ class Lane:
             return False, f"the check did not finish: {type(exc).__name__}"
         if code != 0:
             return False, f"the check exited {code}:\n{text[-CHECK_TAIL:]}"
-        path = state_dir(self.root) / "checked-trees.json"
-        self.files.mkdir(path.parent)
-        self.files.write_text(path, json.dumps(dict([*seen.items(), (tree, key)][-200:]), indent=1))
         return True, ""
+
+    # ── which changes a verifier has seen ───────────────────────────────────────────────
+    def _judged(self, task_id: str, patch: str) -> bool:
+        """Whether a verifier passed this change. The first one asked about is the one the run
+        itself had verified.
+
+        Written down, because joining the tip moves the base a change is measured from: after
+        a crash the altered change would otherwise look like the original.
+        """
+        seen = self._note("judged.json")
+        if task_id not in seen:
+            self._keep("judged.json", dict([*seen.items(), (task_id, [patch])][-500:]))
+            return True
+        return patch in seen[task_id]
+
+    def _record_judged(self, task_id: str, patch: str) -> None:
+        seen = self._note("judged.json")
+        self._keep("judged.json", {**seen, task_id: [*seen.get(task_id, []), patch]})
 
     # ── reading one task ────────────────────────────────────────────────────────────────
     def _load(self, task_id: str, name: str) -> dict:
@@ -169,12 +343,13 @@ class Lane:
 
     # ── landing ─────────────────────────────────────────────────────────────────────────
     def land(self, task_id: str, item_id: str, approved_patch: str = "",
-             stop: Callable[[], str] = lambda: "") -> Landing:
+             stop: Callable[[], str] = lambda: "", source: str = "") -> Landing:
         """Land one task, or say which kind of no it is.
 
         `approved_patch` is a person's answer to an earlier `held`: it lifts the scope, the
         protected paths and the warnings for exactly the change they were shown, and nothing
-        about the gate, the check or `accept`.
+        about the gate, the check or `accept`. `source` is the commit another machine
+        delivered, kept in the message so that the same delivery never lands twice.
         """
         if not _TASK_ID.match(task_id):
             return Landing(HELD, "the run did not register exactly one rig task, so there is no single "
@@ -183,12 +358,22 @@ class Lane:
         if problem:
             return Landing(HALT, problem)
         try:
-            return self._land(task_id, item_id, approved_patch, stop)
+            sessions = 0
+            for _ in range(REMOTE_TRIES):
+                problem = self.follow() if self.cfg.push else ""
+                if problem:
+                    return Landing(HALT, problem, sessions=sessions)
+                got = self._land(task_id, item_id, approved_patch, stop, source)
+                sessions += got.sessions
+                if got.outcome != STALE:
+                    return dataclasses.replace(got, sessions=sessions)
+            return Landing(RETRY, f"{self.cfg.branch} moved on {self.cfg.push} every time this "
+                                  "change had been checked", patch=got.patch, sessions=sessions)
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
             return Landing(HELD, f"could not read or prepare the task: {exc}"[:600])
 
     def _land(self, task_id: str, item_id: str, approved_patch: str,
-              stop: Callable[[], str]) -> Landing:
+              stop: Callable[[], str], source: str) -> Landing:
         task = self._load(task_id, "task.json")
         if task.get("status") in ("accepted", "discarded"):
             return Landing(HELD, f"the task is already {task['status']}")
@@ -202,6 +387,7 @@ class Lane:
             return Landing(RETRY, "the run left uncommitted changes in its worktree")
         base = LANDING_TASKS.effective_base(self.root, task)
         patch = self._patch(where, base)
+        self._judged(task_id, patch)  # before the merge below moves the base
         paths = self._paths(where, base)
         approved = bool(approved_patch) and approved_patch == patch
         why = scope_mod.refusal(paths, self.cfg.scope, self.cfg.protected)
@@ -221,9 +407,9 @@ class Lane:
                                    + ", ".join(files[:10]), patch=patch)
                 return Landing(HELD, f"the current tip could not be merged: {(err or out)[:300]}",
                                patch=patch)
-        # 3. did joining alter the change?
+        # 3. did joining alter the change, now or before a crash?
         joined = self._patch(where, tip)
-        if joined != patch:
+        if not self._judged(task_id, joined) and not (approved and joined == patch):
             if self.judge is None:
                 return Landing(HELD, "joining the current tip altered the change, and no "
                                      "verifier is configured to judge it again", patch=joined)
@@ -232,6 +418,7 @@ class Lane:
             if not ok:
                 return Landing(RETRY, f"after joining the current tip: {reason}", patch=joined,
                                sessions=sessions)
+            self._record_judged(task_id, joined)
             approved = False  # the person was shown the change as it was
             why = scope_mod.refusal(self._paths(where, tip), self.cfg.scope, self.cfg.protected)
             if why:
@@ -245,39 +432,61 @@ class Lane:
         if status == "passed_with_warnings" and not (self.cfg.land_warnings or approved):
             return Landing(HELD, "the acceptance gate passed with warnings", patch=joined,
                            sessions=sessions)
-        # 5. the project's check, on the joined tree
-        ok, reason = self.check(where)
-        if not ok:
-            return Landing(RETRY, reason, patch=joined, sessions=sessions)
-        if git_out(self.proc, where, "status", "--porcelain"):
-            return Landing(HELD, "the check wrote files that are not ignored, so what it "
-                                 "measured is not what would land", patch=joined, sessions=sessions)
-        tree = git_out(self.proc, where, "rev-parse", "HEAD^{tree}")
+        # 5. the project's check, on the joined commit
+        head = git_out(self.proc, where, "rev-parse", "HEAD")
+        state, reason = self.check(head)
+        if state != "passed":
+            return Landing(HELD if state == "dirty" else RETRY, reason, patch=joined,
+                           sessions=sessions)
+        tree = git_out(self.proc, self.root, "rev-parse", f"{head}^{{tree}}")
         reason = stop()
         if reason:
             return Landing(HALT, reason, patch=joined, sessions=sessions)
+        # Checking can take an hour, and the branch is not ours alone. Asking again here
+        # leaves seconds, not the length of the check, for somebody else to get in between.
+        if self.cfg.push and self.remote_tip() != tip:
+            return Landing(STALE, "", patch=joined, sessions=sessions)
         # 6. accept
+        self._keep("landing.json", {"item": item_id, "task_id": task_id, "tip": tip,
+                                    "tree": tree, "patch": joined, "approved": approved,
+                                    "branch": self.cfg.branch, "push": self.cfg.push})
         rc, text = self.rig("wb", "accept", task_id)
         if rc != 0:
+            self.forget_intent()
             return Landing(HELD, f"`wb accept` refused (exit {rc}):\n{text[-CHECK_TAIL:]}",
                            patch=joined, sessions=sessions)
         # 7. commit exactly what was measured
         staged = git_out(self.proc, self.root, "write-tree")
         if staged != tree or self.tip() != tip:
-            git(self.proc, self.root, "reset", "--hard", "HEAD")
-            return Landing(HALT, f"what accept staged ({staged[:12]}) is not what was checked "
-                                 f"({tree[:12]}); nothing was committed", patch=joined,
-                           sessions=sessions)
+            return self._undo("HEAD", f"what accept staged ({staged[:12]}) is not what was "
+                              f"checked ({tree[:12]}); nothing was committed", joined, sessions)
         subject = " ".join(str(task.get("input") or task_id).split())[:72]
         message = (f"{subject}\n\nRig-Queue: {item_id}\nRig-Task: {task_id}\n"
+                   + (f"Rig-Source: {source}\n" if source else "") +
                    f"Rig-Landed-By: {INVOKER} ({self.cfg.scope}"
                    + (", approved by a person" if approved else "") + ")\n")
         done = self.proc.run(["git", "commit", "--quiet", "-F", "-"], cwd=self.root, input=message)
         if done.returncode != 0:
-            git(self.proc, self.root, "reset", "--hard", "HEAD")
-            return Landing(HALT, "the commit was refused after accept: "
-                                 + (done.stderr or done.stdout)[-600:], patch=joined,
-                           sessions=sessions)
+            return self._undo("HEAD", "the commit was refused after accept: "
+                              + (done.stderr or done.stdout)[-600:], joined, sessions)
         commit = self.tip()
+        # A commit hook may add to what it is given. What nobody checked is not kept, and it
+        # has not been pushed.
+        made = git_out(self.proc, self.root, "rev-parse", "HEAD^{tree}", "HEAD^")
+        if made.split() != [tree, tip]:
+            return self._undo(tip, "the commit is not what was checked: a commit hook changed "
+                                   "it, so it was undone", joined, sessions)
         self.rig("wb", "record-commit", task_id, commit)
+        if self.cfg.push:
+            problem = self.publish()
+            if problem:
+                return Landing(HALT, f"{commit[:12]} landed in this clone and the push was "
+                                     f"refused: {problem}", commit=commit, patch=joined,
+                               sessions=sessions)
         return Landing(LANDED, "", commit=commit, patch=joined, sessions=sessions)
+
+    def _undo(self, to: str, why: str, patch: str, sessions: int) -> Landing:
+        """Put the branch back after `accept`. The work itself is still on the task's branch."""
+        git(self.proc, self.root, "reset", "--hard", to)
+        self.forget_intent()
+        return Landing(HALT, why, patch=patch, sessions=sessions, spent=True)

@@ -52,6 +52,7 @@ class Limits:
     max_attempts: int = 2               # per item, before a person is asked
     max_consecutive_failures: int = 3   # across items, before the whole loop stops
     check_timeout_minutes: int = 60
+    session_timeout_minutes: int = 60   # one provider session, before it counts as failed
 
 
 @dataclasses.dataclass(frozen=True)
@@ -62,6 +63,8 @@ class Config:
     check: tuple[str, ...] = ()
     land_warnings: bool = False
     protected: tuple[str, ...] = ()
+    #: The remote each landing is pushed to, or empty to keep landings in this clone.
+    push: str = ""
     scheduler: str = "fifo"
     supply: str = "none"
     provider: str = "rig"
@@ -140,11 +143,13 @@ def parse(doc: object) -> Config:
         mode=_choice(doc, "mode", MODES, "supervised"), branch=_text(doc, "branch", "rig/auto"),
         scope=_choice(doc, "scope", SCOPES, "all"), check=lists["check"],
         land_warnings=warnings, protected=lists["protected"],
-        scheduler=_choice(doc, "scheduler", SCHEDULERS, "fifo"),
+        push=_text(doc, "push", ""), scheduler=_choice(doc, "scheduler", SCHEDULERS, "fifo"),
         supply=_choice(doc, "supply", SUPPLIES, "none"),
         provider=_text(doc, "provider", "rig"), verifier=_text(doc, "verifier", ""),
         provider_cmd=_text(doc, "provider_cmd", ""), max_parallel=parallel,
         limits=Limits(**raw))
+    if cfg.push.startswith("-"):
+        raise ConfigError(f"push {cfg.push!r} is not the name of a remote")
     if not cfg.branch or cfg.branch.startswith(("-", TASK_PREFIX)):
         raise ConfigError(f"branch {cfg.branch!r} is not a place to land")
     if cfg.mode == "auto" and not cfg.check:
@@ -225,6 +230,12 @@ def valid_grant(rows: list[dict], cfg: Config, clock: Clock) -> dict | None:
 def git(proc: ProcessRunner, cwd: pathlib.Path, *args: str) -> tuple[int, str, str]:
     done = proc.run(["git", *args], cwd=cwd)
     return done.returncode, done.stdout, done.stderr
+
+
+def default_branch(proc: ProcessRunner, root: pathlib.Path, remote: str = "origin") -> str:
+    """The branch the remote calls its default, or an empty string when this clone does not know."""
+    rc, out, _ = git(proc, root, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD")
+    return out.strip().removeprefix(f"{remote}/") if rc == 0 else ""
 
 
 def git_out(proc: ProcessRunner, cwd: pathlib.Path, *args: str) -> str:

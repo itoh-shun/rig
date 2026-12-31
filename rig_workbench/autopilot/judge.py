@@ -14,7 +14,7 @@ import re
 
 from ..orchestrate.providers import run_provider
 from .config import Config, git
-from .lane import Lane
+from .lane import Lane, as_autopilot
 
 DIFF_MAX = 120_000
 _LINE = re.compile(r"^CRITERION\s+([a-z0-9_]+)\s*:\s*(PASS|FAIL|WARN)\b[\s\-:]*(.*)$", re.M)
@@ -59,7 +59,8 @@ def judge_task(lane: Lane, cfg: Config, task_id: str, where: pathlib.Path,
     task = json.loads(lane.files.read_text(run / "task.json"))
     criteria = [c["name"] for c in acc["checks"]]
     rc, text = run_provider(cfg.judge, "verifier", prompt(str(task.get("input")), criteria, diff),
-                            {"cwd": str(where), "provider_cmd": cfg.provider_cmd},
+                            {"cwd": str(where), "provider_cmd": cfg.provider_cmd,
+                             "env": as_autopilot(lane.env), "timeout": cfg.limits.session_timeout_minutes * 60},
                             persona="autopilot")
     answers = parse(text, criteria) if rc == 0 else {}
     missing = [c for c in criteria if c not in answers]

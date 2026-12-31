@@ -17,7 +17,7 @@ from ..ports.local import CONSOLE, LOCAL_FILES, OS_ENV, SUBPROCESS, SYSTEM_CLOCK
 from . import config, loop, remote
 from .config import Config, ConfigError, git
 from .judge import judge_task
-from .lane import LANDED, Lane
+from .lane import LANDED, AsAutopilot, Lane
 from .ledger import Ledger, LedgerError
 
 
@@ -28,9 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
                     "is a reason to stop.")
     sub = parser.add_subparsers(dest="action", required=True)
     p = sub.add_parser("init", help="write .rig/autopilot.json (refuses to replace one)")
-    p.add_argument("--mode", choices=config.MODES, default="supervised")
+    p.add_argument("--mode", choices=config.MODES, default="auto")
     p.add_argument("--scope", choices=config.SCOPES, default="all")
-    p.add_argument("--branch", default="rig/auto", help="where finished work lands")
+    p.add_argument("--branch", default="",
+                   help="where finished work lands (default: the remote's default branch, which "
+                        "needs a grant; rig/<name> gathers work without one)")
+    p.add_argument("--push", default="", metavar="REMOTE", help="push every landing there")
     p.add_argument("--check", default="", help="the command that must pass before landing")
     p = sub.add_parser("run", help="run the loop")
     p.add_argument("--watch", action="store_true", help="wait for new work instead of ending")
@@ -61,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _lane(root: pathlib.Path, cfg: Config) -> Lane:
-    lane = Lane(root, cfg, SUBPROCESS, LOCAL_FILES, OS_ENV, SYSTEM_CLOCK)
+    lane = Lane(root, cfg, AsAutopilot(SUBPROCESS, OS_ENV), LOCAL_FILES, OS_ENV, SYSTEM_CLOCK)
     return dataclasses.replace(
         lane, judge=lambda task_id, where, base: judge_task(lane, cfg, task_id, where, base))
 
@@ -124,7 +127,8 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
                     "(CLI providers report no price, so cost is counted in sessions)")
             clean = why in ("nothing left to run",) or why.startswith(("limit:", "manual:"))
             return exitcodes.OK if clean else exitcodes.REJECTED
-        ledger = Ledger(root, SUBPROCESS, SYSTEM_CLOCK, args.remote)
+        # Its pushes run this repository's hooks, so they are the autopilot's too.
+        ledger = Ledger(root, lane.proc, SYSTEM_CLOCK, args.remote)
         if action == "work":
             problem = "" if cfg.mode != "manual" else "mode is manual"
             if LOCAL_FILES.is_file(loop.stop_path(root)):
@@ -135,14 +139,18 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
             return exitcodes.OK
         if cfg.mode != "auto":
             raise ConfigError(f"mode is {cfg.mode}: only auto lands")
-        remote._follow(lane, args.remote)
-        problem = pilot.preflight()
+        # What workers deliver has to reach the branch they start from, so here a landing is
+        # always pushed, whatever `push` says.
+        cfg = dataclasses.replace(cfg, push=args.remote)
+        lane = _lane(root, cfg)
+        pilot = loop.Autopilot(lane, text, out)
+        problem = pilot.authority_problem() or pilot.finish_interrupted()
+        if not problem:
+            remote.follow(lane, args.remote)
+            problem = pilot.preflight()
         if problem:
             raise ConfigError(problem)
-        results = remote.collect(
-            lane, ledger, out, pilot.authority_problem,
-            lambda item, task_id, got: pilot.landed(f"shared-{item}", task_id, got))
-        if not results:
+        if not remote.collect(lane, ledger, out, pilot):
             out.out("nothing was delivered")
         return exitcodes.OK
 
@@ -152,13 +160,20 @@ def _init(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> int:
     path = config.config_path(root)
     if LOCAL_FILES.is_file(path):
         raise ConfigError(f"{path.relative_to(root)} exists; edit it instead")
-    doc = {"schema": config.SCHEMA, "mode": args.mode, "branch": args.branch,
+    branch = args.branch or config.default_branch(SUBPROCESS, root)
+    if not branch:
+        raise ConfigError("this clone does not know the remote's default branch; name one with "
+                          "--branch")
+    doc = {"schema": config.SCHEMA, "mode": args.mode, "branch": branch, "push": args.push,
            "scope": args.scope, "check": shlex.split(args.check),
            "limits": dataclasses.asdict(config.Limits())}
-    config.parse(doc)
+    cfg = config.parse(doc)
     LOCAL_FILES.mkdir(path.parent)
     LOCAL_FILES.write_text(path, json.dumps(doc, indent=2) + "\n")
-    out.out(f"wrote {path.relative_to(root)}: mode {args.mode}, lands on {args.branch}")
+    out.out(f"wrote {path.relative_to(root)}: mode {args.mode}, lands on {branch}")
+    if cfg.mode == "auto" and cfg.operation == config.OP_DEFAULT:
+        out.out(f"nothing lands on {branch} until a person allows it:\n  rig-wb autopilot grant "
+                f"--branch {branch} --scope {cfg.scope} --days <1-{config.GRANT_MAX_DAYS}>")
     return exitcodes.OK
 
 
@@ -229,6 +244,10 @@ def _revert(item: str, root: pathlib.Path, lane: Lane, out: Presenter) -> int:
         git(lane.proc, root, "revert", "--abort")
         raise ConfigError(f"later work depends on it, so it does not revert cleanly: "
                           f"{(err or text).strip()[:300]}")
+    if lane.cfg.push:
+        refused = lane.publish()
+        if refused:
+            out.err(f"[WARN] undone in this clone only; the push was refused: {refused}")
     # A landing somebody had to undo is a reason to look before the next one.
     path = loop.stop_path(root)
     LOCAL_FILES.write_text(path, f"#{item} was reverted\n")

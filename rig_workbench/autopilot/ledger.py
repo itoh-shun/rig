@@ -157,8 +157,10 @@ class Ledger:
                 return dict(item)
             return None
         # Nothing to take is the usual answer, and it is not worth a commit.
+        # Giving up on an item whose last lease ran out is, or it would stay claimed for ever.
         _, doc = self.read()
-        if change(doc) is None:
+        before = json.dumps(doc)
+        if change(doc) is None and json.dumps(doc) == before:
             return None
         return self.update(change, f"queue: claimed by {worker}")
 
