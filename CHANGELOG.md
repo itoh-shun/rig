@@ -169,6 +169,13 @@ reporting a pass.
 
 ### Fixed
 
+- **Two processes creating the provenance key at once no longer end up with different keys.**
+  When a sibling linked its key in just after this process had read "no key",
+  `load_or_create_provenance_key` took the finished key for an unusable one and moved it
+  aside, so a record the sibling signed could verify against nothing. It now checks what it
+  read before moving anything. This is the intermittent failure of
+  `test_concurrent_creators_settle_on_one_key`; a new test makes the order happen every time.
+
 - **master's validate job is green again (#653).** Since 3.5.0 it failed on one
   assertion: the package holds 18 `__main__` blocks, not 17. The eighteenth is
   `rig_workbench/codex_broker.py`, which `orchestrate --isolate` runs as `python -m`; it

@@ -736,6 +736,11 @@ def load_or_create_provenance_key(root: pathlib.Path) -> bytes:
             return existing
         if _key_path_present(p):
             observed, kind = _observe_key_file(p)
+            if _usable(observed) is not None:
+                # A sibling linked a complete key in between the read above and this one.
+                # Setting it aside would take a good key away from a process that has
+                # already returned it, so the next pass reads it back instead.
+                continue
             aside = _set_unusable_key_aside(p)
             if aside is None:
                 continue
