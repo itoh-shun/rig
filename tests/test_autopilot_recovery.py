@@ -445,6 +445,49 @@ def test_a_delivery_cancelled_while_it_is_checked_does_not_land(host):  # noqa: 
     assert lander.landed() == []
 
 
+def test_a_delivery_cancelled_after_a_refused_push_does_not_come_back(host):  # noqa: F811
+    lander, one = host("lander"), host("one")
+    for repo in (lander, one):
+        repo.configure()
+    lander.rig("autopilot", "queue", "add", "write docs/one.md x", "--type", "documentation")
+    one.rig("autopilot", "work", "--worker", "one")
+    guard = pathlib.Path(host.bare) / "hooks" / "update"
+    guard.write_text('#!/bin/sh\n[ "$1" != refs/heads/rig/auto ]\n')
+    guard.chmod(0o755)
+    lander.rig("autopilot", "collect")
+    assert "cancelled" in lander.rig("autopilot", "queue", "cancel", "1").stdout
+    guard.unlink()
+    out = lander.rig("autopilot", "collect").stdout
+    assert "[dropped] #shared-1" in out and "nothing was delivered" in out
+    assert lander.landed() == [] and "landed 0" in lander.rig("autopilot", "status").stdout
+
+
+def test_an_item_cancelled_after_a_crash_does_not_come_back(host, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
+    repo = cut_before_the_push(host)
+    repo.rig("queue", "retry", "1")
+    repo.rig("queue", "cancel", "1")
+    assert "is cancelled in its queue" in repo.run()
+    assert host_main(host) == [] and repo.landed() == []
+
+
+def test_a_queue_that_does_not_answer_leaves_the_delivery_for_the_next_collect(host):  # noqa: F811
+    """The check takes the network away, and it is back for the next command."""
+    lander, one = host("lander"), host("one")
+    one.configure()
+    off = pathlib.Path(str(host.bare) + ".off")
+    lander.configure(check=[sys.executable, "-c", (
+        "import os\n"
+        f"if os.path.exists('docs/one.md') and not os.path.exists({str(off)!r} + '.once'):\n"
+        f"    open({str(off)!r} + '.once', 'w'); os.rename({str(host.bare)!r}, {str(off)!r})\n")])
+    lander.rig("autopilot", "queue", "add", "write docs/one.md x", "--type", "documentation")
+    one.rig("autopilot", "work", "--worker", "one")
+    assert "stopped" in lander.rig("autopilot", "collect").stdout
+    off.rename(host.bare)
+    assert "[delivered]" in lander.rig("autopilot", "queue", "list").stdout
+    assert "landed as" in lander.rig("autopilot", "collect").stdout
+
+
 def test_nothing_builds_on_a_landing_that_was_reverted(host):  # noqa: F811
     lander, one = host("lander"), host("one")
     for repo in (lander, one):

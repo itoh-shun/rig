@@ -29,7 +29,7 @@ from ..ports import Presenter
 from .config import Config, git, git_out
 from .judge import judge_task
 from .lane import HALT, LANDED, RETRY, Landing, Lane
-from .ledger import DELIVERED, Ledger, Refused
+from .ledger import DELIVERED, Ledger, LedgerError, Refused
 from .ledger import LANDED as IN_LEDGER_LANDED
 from .loop import Autopilot, read_log, standing
 
@@ -129,7 +129,10 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, pilot: Autopilot) -> st
 
     def stop() -> str:
         """Asked again before `accept`: checking takes long enough for somebody to cancel."""
-        now = next((i for i in ledger.read()[1]["items"] if str(i["id"]) == ident), {})
+        try:
+            now = next((i for i in ledger.read()[1]["items"] if str(i["id"]) == ident), {})
+        except LedgerError as exc:
+            return str(exc)  # the delivery stays delivered, for the next collect
         if now.get("status") != DELIVERED or now.get("attempt") != attempt:
             return f"#{ident} is {now.get('status', 'gone')} in the shared queue by now"
         return pilot.may_not_land()

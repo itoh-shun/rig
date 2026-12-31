@@ -30,6 +30,7 @@ from ..ports import Presenter
 from . import config, scheduler
 from .config import ConfigError
 from .lane import HALT, HELD, LANDED, Landing, Lane, as_autopilot
+from .ledger import DELIVERED, Ledger
 from .lane import RETRY as AGAIN  # here RETRY is a person's answer
 
 #: The two questions the loop puts in the decision inbox, and what each answer does.
@@ -207,7 +208,7 @@ class Autopilot:
         """
         if self.cfg.mode != "auto":
             return ""
-        intent, got = self.lane.recover()
+        intent, got = self.lane.recover(self._unwanted)
         if got is None:
             return ""
         item = str(intent["item"])
@@ -215,12 +216,29 @@ class Autopilot:
             self.landed(item, str(intent["task_id"]), got, bool(intent["approved"]))
         if got.outcome == HALT:
             return got.reason
-        if got.outcome == AGAIN and intent.get("recorded"):
+        if got.outcome != LANDED and intent.get("recorded"):
             self.record(WITHDRAWN, item=item)
         if got.outcome == AGAIN and self._item(item) and queueing.queue_requeue(item, got.reason):
             self.record("requeued", item=item, reason=got.reason)
+        elif got.outcome == HELD:
+            self.record("dropped", item=item, reason=got.reason)
         self.lane.forget_intent()
         return ""
+
+    def _unwanted(self, intent: dict) -> str:
+        """Why the item of a landing that was cut short is no longer to land, if it is not: a
+        person cancelled it or sent it back meanwhile. LedgerError when that cannot be read."""
+        item, task_id = str(intent["item"]), str(intent["task_id"])
+        if item.startswith("shared-"):
+            ident = item.removeprefix("shared-")
+            ledger = Ledger(self.root, self.lane.proc, self.lane.clock, str(intent["push"]))
+            row = next((i for i in ledger.read()[1]["items"] if str(i["id"]) == ident), {})
+            wanted = row.get("status") == DELIVERED
+        else:
+            row = self._item(item) or {}
+            wanted = row.get("status") == "done" and (
+                row.get("run") == self._run_name(item) or row.get("task_id") == task_id)
+        return "" if wanted else f"#{item} is {row.get('status', 'gone')} in its queue by now"
 
     def may_not_land(self) -> str:
         """Everything a person may have changed since the last landing. The operation policy is

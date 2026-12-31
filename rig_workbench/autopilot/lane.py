@@ -184,13 +184,16 @@ class Lane:
         c = self.cfg
         return [c.scope, list(c.protected), list(c.check), c.land_warnings]
 
-    def recover(self) -> tuple[dict, Landing | None]:
+    def recover(self, unwanted: Callable[[dict], str] = lambda intent: "",
+                ) -> tuple[dict, Landing | None]:
         """What became of a landing the last process did not see to its end, or `({}, None)`.
 
         `accept`, the commit and the push are three steps, and a process can die between them.
         Only three answers act: it is where it was going (`landed`), it is exactly what the
         lane made and may still be sent, or it is exactly that and may not, so it is taken back
         to be done again. Whatever differs from what the lane made is a person's to settle.
+        `unwanted` says why nobody wants the item any more; such a one is taken back for good
+        (`held`), unless it is already where it was going.
         """
         intent = self._note("landing.json")
         if not intent:
@@ -232,7 +235,9 @@ class Lane:
                         or git(self.proc, self.root, "diff", "--quiet")[0] != 0):
                     return person("this checkout holds changes that are not it")
                 git_out(self.proc, self.root, "reset", "--quiet", "--hard", "HEAD")
-            return answer(RETRY, "it was accepted and is not on the branch")
+            why = unwanted(intent)
+            return answer(HELD if why else RETRY,
+                          why or "it was accepted and is not on the branch")
         made = git_out(self.proc, self.root, "rev-parse", f"{commit}^{{tree}}", f"{commit}^")
         if made.split() != [intent["tree"], tip]:
             return person(f"{commit[:12]} is not what was checked: a commit hook or a person "
@@ -241,7 +246,8 @@ class Lane:
             return answer(LANDED, commit=commit)
         if self.tip() != commit:
             return person("there are commits on top of it that the autopilot did not make")
-        if remote == tip and intent["rules"] == self.rules():
+        why = unwanted(intent)
+        if not why and remote == tip and intent["rules"] == self.rules():
             state, said = self.publish()
             if state == SENT:
                 return answer(LANDED, commit=commit)
@@ -252,8 +258,8 @@ class Lane:
         if self._dirty():
             return person("this checkout holds changes that are not it")
         git_out(self.proc, self.root, "reset", "--quiet", "--hard", tip)
-        return answer(RETRY, "it was never sent, and since then the branch moved or the rules "
-                             "it was allowed by changed")
+        return answer(HELD if why else RETRY, why or "it was never sent, and since then the branch "
+                      "moved or the rules it was allowed by changed")
 
     def commit_with(self, trailer: str, where: str = "HEAD") -> str:
         """The commit whose message carries that line, or an empty string."""
@@ -542,7 +548,11 @@ class Lane:
             return Landing(HALT, reason, patch=joined, sessions=sessions)
         # Checking can take an hour, and the branch is not ours alone. Asking again here
         # leaves seconds, not the length of the check, for somebody else to get in between.
-        if self.cfg.push and self.remote_tip() != tip:
+        try:
+            moved = bool(self.cfg.push) and self.remote_tip() != tip
+        except RuntimeError as exc:  # nothing is wrong with the change; the next start goes on
+            return Landing(HALT, str(exc), patch=joined, sessions=sessions)
+        if moved:
             return Landing(STALE, "", patch=joined, sessions=sessions)
         # 6. accept
         self._keep("landing.json", {"item": item_id, "task_id": task_id, "tip": tip,
