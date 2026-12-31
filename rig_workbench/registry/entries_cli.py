@@ -261,6 +261,27 @@ CLI_CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        id="design-markup",
+        parent=None,
+        verb="design-markup",
+        intent="show a person on the screen itself what to change, instead of a list of file names",
+        preconditions=("capture-given",),
+        effect_line="キャプチャに見直しの印を重ね、前・印・後の画像と review.html を --out に書き出します",
+        effect_class=WRITES_STATE,
+        network=NETWORK_NEVER,
+        flags=(
+            Flag(name="spec", type="path", help="the findings, with the captures they point at"),
+            Flag(name="--out", type="path", help="the directory to write the images and the page to"),
+            Flag(name="--zoom", type="int", help="how much to enlarge the capture"),
+            Flag(name="--font", type="path", help="a font file for the labels"),
+        ),
+        exit_codes=(
+            ExitCode(code=0, meaning="the images and the page were written"),
+            ExitCode(code=1, meaning="the findings disagree with the capture; nothing was written"),
+            ExitCode(code=2, meaning="could not run: Pillow, the findings or a capture is missing"),
+        ),
+    ),
+    Capability(
         id="ja-lint",
         parent=None,
         verb="ja-lint",

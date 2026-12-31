@@ -4,6 +4,34 @@
 
 ### Added
 
+- **`/rig:design --refine` and recipe `design-refine`: a tighter version of screens that already
+  exist.** `design` starts from a description and `design-audit` scores a URL; neither one
+  redesigned what was already there. The recipe takes stock (`design-refine-audit`: raw values
+  counted per kind, with the way they were counted), proposes (`design-refine`), and vets
+  through the existing `design-vet` pair. It works to four goals, held in the new knowledge
+  facet `ui-refinement-principles`: consistency on a 4/8/12/16/24/32/48 spacing scale, a
+  stronger system (variants, elevation, radius, shadows, interaction states, type scale, icon
+  style), Norman and Krug, and aggressive deletion with a list of what deletion may not touch.
+  The new output contract `design-refinement` requires before/after rationale, spacing, type
+  and icon specs, and the redesigned screens. The built-in scale is a default, not a
+  constraint: a scale the project has declared wins, and a difference is raised as a proposal.
+  Removing a feature, changing a workflow or changing a token system-wide is put to a person
+  and never cut into work. The recipe edits nothing; each slice goes to `/rig:go`.
+  The fixes follow rules, not taste: the new knowledge facet `ui-refinement-passes` gives each
+  rule how to find it, what to change it to, its exceptions and how to check it, and the work
+  is cut into four passes — spacing, corners and surfaces, icons, type. A pass ends only when
+  the same count, run again, leaves nothing but listed exceptions, and content changes stay
+  proposals.
+  Four of the rules cover what people feel rather than notice: touch areas that reach the
+  minimum without overlapping a neighbour, nested corners that share a centre, menus that open
+  upwards at the bottom edge, and an off switch that still contrasts 3:1 with its background.
+  The findings are shown on the screen, not only listed: the run starts from a capture, and the
+  new command `rig-wb design-markup` draws dimension lines, corner circles, alignment guides
+  and touch areas over it, one kind per image, and writes before / marked / after images with
+  one HTML page. It refuses to draw a value the image contradicts, and it labels a drawn
+  "after" as a sketch. It needs Pillow, in the new optional extra `design`; nothing else in
+  rig does. A sample on a made-up screen is in `docs/examples/design-markup/`.
+
 - **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
   you*.** When one session orchestrates parallel runs, a question a worker needs a person
   for no longer comes back as a line in that session's transcript, where progress reports
@@ -140,6 +168,13 @@ reporting a pass.
   measured.
 
 ### Fixed
+
+- **Two processes creating the provenance key at once no longer end up with different keys.**
+  When a sibling linked its key in just after this process had read "no key",
+  `load_or_create_provenance_key` took the finished key for an unusable one and moved it
+  aside, so a record the sibling signed could verify against nothing. It now checks what it
+  read before moving anything. This is the intermittent failure of
+  `test_concurrent_creators_settle_on_one_key`; a new test makes the order happen every time.
 
 - **master's validate job is green again (#653).** Since 3.5.0 it failed on one
   assertion: the package holds 18 `__main__` blocks, not 17. The eighteenth is

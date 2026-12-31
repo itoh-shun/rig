@@ -48,6 +48,8 @@ import re
 import sys
 import unicodedata
 
+from .design_constraints import write_report
+
 DEFAULT_CONFIG = os.path.join(".claude", "ja-textlint.json")
 TEXT_SUFFIXES = (".md", ".markdown", ".mdx", ".txt", ".rst")
 STDIN_NAME = "<stdin>"
@@ -1687,15 +1689,6 @@ def file_sha256(path: str | None) -> str | None:
             return hashlib.sha256(fh.read()).hexdigest()
     except OSError:
         return None
-
-
-def write_report(path: str, payload: dict) -> None:
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
 
 
 def main(argv: list[str] | None = None) -> int:

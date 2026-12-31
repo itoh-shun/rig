@@ -1000,6 +1000,31 @@ def test_concurrent_creators_settle_on_one_key(tmp_path):
     assert got and set(got) == {on_disk}
 
 
+def test_a_key_that_appears_after_the_first_read_is_used_and_not_moved(tmp_path, monkeypatch, capsys):
+    """The race above, made to happen every time: a sibling's key lands after this process
+    read "no key" and before it looks at the path again. The sibling has already returned
+    that key, so moving it aside, even briefly, leaves the two holding different ones."""
+    from rig_workbench.workbench import state
+
+    (tmp_path / ".rig").mkdir(parents=True)
+    sibling = bytes(range(32))
+    present = state._key_path_present
+    moved: list[object] = []
+
+    def sibling_wins_first(p):
+        state._create_key_if_absent(p, sibling)
+        return present(p)
+
+    monkeypatch.setattr(state, "_key_path_present", sibling_wins_first)
+    monkeypatch.setattr(state, "_set_unusable_key_aside", lambda p: moved.append(p))
+
+    assert state.load_or_create_provenance_key(tmp_path) == sibling
+    assert moved == []
+    assert (tmp_path / ".rig" / "provenance.key").read_bytes() == sibling
+    captured = capsys.readouterr()
+    assert "unusable" not in captured.out + captured.err
+
+
 # ---- the read path must stay a read path ------------------------------------
 
 def test_verifying_never_creates_or_replaces_the_key(tmp_path):

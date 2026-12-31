@@ -438,7 +438,8 @@ def test_every_process_entry_under_scripts_hardens_its_streams() -> None:
     # moved out of a YAML `run:` block so a test could reach them. 16 since
     # scripts/response_language_hook.py, the hook entry run by path so a project's own
     # `rig_workbench/` can never be imported in its place.
-    assert len(script_entries) == 16, script_entries
+    # 17 since scripts/design_markup.py, the launcher for `rig-wb design-markup`.
+    assert len(script_entries) == 17, script_entries
     # 18 since rig_workbench/codex_broker.py (2026-11): orchestrate/isolate.py runs it as
     # `python -m` through its ProcessRunner, but it writes nothing to either stream, so an
     # ascii console has nothing to choke on. console.py says so beside the count.

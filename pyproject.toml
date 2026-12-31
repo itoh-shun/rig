@@ -48,6 +48,9 @@ dev = [
 mcp = [
   "mcp>=1.28.1,<2",
 ]
+design = [
+  "pillow>=10.1",                       # design-markup: 10.1 is the first with a scalable default font
+]
 
 [project.urls]
 Homepage = "https://github.com/itoh-shun/rig"
