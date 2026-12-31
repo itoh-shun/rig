@@ -90,6 +90,7 @@ FROZEN_SCHEMA_IDS = {
     "rig.change-graph-assessment/v1",
     "rig.change-graph/v1",
     "rig.compose-options/v1",
+    "rig.design-content/v1",
     "rig.development-cycles/v1",
     "rig.effective-policy/v1",
     "rig.expected-outcome/v1",

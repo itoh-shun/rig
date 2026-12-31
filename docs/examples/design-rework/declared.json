@@ -1,0 +1,11 @@
+{
+  "changes": [
+    {"kind": "text", "change": "missing", "before": "🌱", "after": null, "reason": "I1: 飾りの絵文字を、線のアイコンに替えた"},
+    {"kind": "text", "change": "missing", "before": "🧺", "after": null, "reason": "I1: 飾りの絵文字を、線のアイコンに替えた"},
+    {"kind": "text", "change": "missing", "before": "💰", "after": null, "reason": "I1: 飾りの絵文字を、線のアイコンに替えた"},
+    {"kind": "text", "change": "missing", "before": "📅", "after": null, "reason": "I1: 飾りの絵文字を、線のアイコンに替えた"},
+    {"kind": "name", "change": "shown", "before": "更新済み", "after": "更新済み", "count": 2, "reason": "C4: 色の丸だけだった状態の語を、見える文字にした"},
+    {"kind": "name", "change": "shown", "before": "もうすぐ", "after": "もうすぐ", "reason": "C4: 色の丸だけだった状態の語を、見える文字にした"},
+    {"kind": "name", "change": "shown", "before": "遅れ", "after": "遅れ", "count": 2, "reason": "C4: 色の丸だけだった状態の語を、見える文字にした"}
+  ]
+}

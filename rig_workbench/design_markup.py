@@ -8,12 +8,12 @@
     python3 scripts/design_markup.py review.json --out out/ --font NotoSansCJK.ttc
 
 描くのは JSON に書かれたことだけです。**どこが外れているかは判定しません。** 判定は
-`facets/instructions/design-refine-audit`、規則は `facets/knowledge/ui-refinement-passes` が
-持ちます。かわりに、書かれたことが画像と食い違っていないかを確かめます。
+`facets/instructions/design-refine-audit`、規則は `facets/knowledge/ui-refinement-passes` と
+`ui-rework-passes` が持ちます。かわりに、書かれたことが画像と食い違っていないかを確かめます。
 
     - 寸法線の長さと、書かれた「今の値」が合っているか（倍率で割って 1.5px 以内）
     - 印が画像の外に出ていないか
-    - 段が 1 → 4 の順に並び、1 つの段に別の段の規則が混ざっていないか（S=1 / F=2 / I=3 / T=4）
+    - 段が番号の順に並び、1 つの段に別の段の規則が混ざっていないか（S=1 / F=2 / I=3 / T=4 / C=5 / G=6）
     - 直す先が今の値と同じ「外れ」が無いか
     - 直した後の画像が、撮り直しか想像図かが書かれているか
 
@@ -40,8 +40,9 @@ import os
 from .ports import Presenter
 from .ports.local import CONSOLE
 
-STAGES = {1: "間隔", 2: "角と面", 3: "アイコン", 4: "文字と中身"}
-RULE_STAGE = {"S": 1, "F": 2, "I": 3, "T": 4}
+# 5 と 6 は作り替え（design-rework）だけが使う。
+STAGES = {1: "間隔", 2: "角と面", 3: "アイコン", 4: "文字と中身", 5: "色", 6: "図と細部"}
+RULE_STAGE = {"S": 1, "F": 2, "I": 3, "T": 4, "C": 5, "G": 6}
 SHAPES = {"gap": 4, "box": 4, "corner": 3, "guide": 4}
 AFTER_KINDS = {"captured": "直して撮り直した画面", "sketch": "想像図（作図。実際の画面ではない）"}
 AFTER_PLAIN = {"captured": "AFTER (CAPTURED)", "sketch": "AFTER (SKETCH, NOT A REAL SCREEN)"}
@@ -152,9 +153,9 @@ def check(spec: dict, root: str) -> tuple[list[str], list[dict]]:
         return [*problems, "stages が無い"], []
     numbers = [s.get("stage") if isinstance(s, dict) else None for s in listed]
     if any(n not in STAGES for n in numbers):
-        return [*problems, "stage は 1（間隔）2（角と面）3（アイコン）4（文字と中身）のどれか"], []
+        return [*problems, "stage は 1（間隔）2（角と面）3（アイコン）4（文字と中身）5（色）6（図と細部）のどれか"], []
     if numbers != sorted(numbers):
-        problems.append("段は 1 → 4 の順に書く")
+        problems.append("段は番号の順に書く")
     keys = [(s["stage"], s.get("part")) for s in listed]
     if len(set(keys)) != len(keys):
         problems.append("同じ段を分けて書くときは、part（扱うものの名前）を変える")
