@@ -28,9 +28,9 @@ from ..orchestrate.batch_surface import LANDING_TASKS
 from ..ports import Presenter
 from .config import Config, git, git_out
 from .judge import judge_task
-from .lane import HALT, LANDED, RETRY, Lane
+from .lane import HALT, LANDED, RETRY, Landing, Lane
 from .ledger import DELIVERED, Ledger, Refused
-from .loop import Autopilot
+from .loop import Autopilot, read_log, standing
 
 RESULT_PREFIX = "claude/rig-"
 
@@ -122,6 +122,8 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, pilot: Autopilot) -> st
     earlier = lane.commit_with(f"Rig-Source: {head}", lane.remote_tip())
     if earlier:
         # It landed, and the ledger was not told: that push failed, or the process ended.
+        if standing(read_log(lane)).get(f"shared-{ident}", {}).get("commit") != earlier:
+            pilot.landed(f"shared-{ident}", "", Landing(LANDED, "", commit=earlier))
         ledger.settle(ident, attempt, landed=earlier)
         return f"landed earlier as {earlier[:12]}"
     git_out(proc, root, "fetch", "--quiet", "--no-tags", ledger.remote,
@@ -156,6 +158,9 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, pilot: Autopilot) -> st
     if got.outcome == LANDED:
         ledger.settle(ident, attempt, landed=got.commit)
         return f"landed as {got.commit[:12]}"
+    if got.outcome == RETRY and got.spent:
+        # Nothing is wrong with the delivery. It stays where it is for the next collect.
+        return f"stopped: {got.reason}"
     if got.outcome == RETRY:
         ledger.settle(ident, attempt, reason=got.reason, max_attempts=most)
         return f"sent back: {got.reason.splitlines()[0]}"

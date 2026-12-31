@@ -51,8 +51,11 @@ Researcher と Formalizer が既存の `issue-supply` recipe にあたる。
 7. commit し、できた commit の木が 5 で検査した木と同じであることを確かめる。設定されていれば force なしで push する。
    木が違えば（commit の hook が書き足したときなど）commit を取り消して止める。push を断られたときも止める。
 
-**途中で落ちたとき**は、次の起動で、残ったものを同じ基準で測り直す。commit までできていれば記録し、許可が今も有効なら
-その commit だけを push する。commit の前なら元へ戻し、その仕事をやり直す。人の変更が混じっていれば、触らずに止まる。
+**途中で落ちたとき**、次の起動がひとりでにすることは 3 つだけである。もう届いていれば記録する。取り込みの列が作った
+とおりの commit で、許可と規則が今も同じで、誰も先に push していなければ、その commit だけを送る。作ったとおりでも
+送れなければ、取り下げてその仕事をやり直す。それ以外（人が直した、別の commit が乗っているなど）は、触らずに止まる。
+人は、残したいものを push するか、ブランチを元へ戻す。`resume --keep` は、ブランチをそのままにして、その 1 件を閉じる。
+push が誰かの push に負けたときも、取り下げて、相手の変更の上でやり直す。
 実行の結果には何回目の試行かの名前が付き、古い試行や、人が手で付けた状態は取り込まない。
 
 だめだった理由は 3 つに分ける。**やり直し**（衝突、検査の失敗。理由を付けてキューへ戻す）、
@@ -130,7 +133,8 @@ rig-wb queue add "検索の N+1 を直す"
 rig-wb autopilot run            # なくなるまで。--watch なら待ち続ける
 rig-wb wb decision list         # 人への質問
 rig-wb autopilot stop "理由"    # 止める。resume で再開
-rig-wb autopilot revert 3       # 3 番を打ち消し、止める
+rig-wb autopilot resume --keep  # 途中で切れた取り込みを、ブランチはそのままで閉じる
+rig-wb autopilot revert 3       # 3 番を打ち消し、止める。その打ち消しのほかは送らない
 
 rig-wb autopilot queue add "..." --depends-on 1    # 共有のキュー
 rig-wb autopilot work --worker cloud-1             # クラウド側: 1 件取って走らせ、届ける

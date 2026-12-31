@@ -275,6 +275,7 @@ CLI_CAPABILITIES: tuple[Capability, ...] = (
         flags=(
             Flag(name="action", type="string", help="init, run, status, stop, resume, grant, revoke, revert, queue, work or collect"),
             Flag(name="--watch", type="bool", help="run: wait for new work instead of ending"),
+            Flag(name="--keep", type="bool", help="resume: also close a landing that was cut short, with the branch as it is"),
         ),
         exit_codes=(
             ExitCode(code=0, meaning="nothing was left to run, or a declared limit was reached"),

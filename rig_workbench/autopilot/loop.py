@@ -30,6 +30,7 @@ from ..ports import Presenter
 from . import config, scheduler
 from .config import ConfigError
 from .lane import HALT, HELD, LANDED, Landing, Lane, as_autopilot
+from .lane import RETRY as AGAIN  # here RETRY is a person's answer
 
 #: The two questions the loop puts in the decision inbox, and what each answer does.
 LAND = "LAND"
@@ -40,6 +41,23 @@ DROP = "DROP"
 #: A run has the permissions of whoever started the loop, so it could write these files. The
 #: loop ends, and stays ended: otherwise the next start would simply obey the new text.
 CHANGED = ".rig/{} changed while the loop was running; read it before `autopilot resume`"
+
+
+#: A landing that was on record and is not on the branch after all.
+WITHDRAWN = "withdrawn"
+REVERTED = "reverted"
+
+
+def standing(rows: list[dict]) -> dict[str, dict]:
+    """The landings that are still there, by item, oldest first."""
+    found: dict[str, dict] = {}
+    for row in rows:
+        item = str(row.get("item"))
+        if row.get("event") in (LANDED, WITHDRAWN, REVERTED):
+            found.pop(item, None)
+        if row.get("event") == LANDED:
+            found[item] = row
+    return found
 
 
 def log_path(root: pathlib.Path) -> pathlib.Path:
@@ -167,19 +185,14 @@ class Autopilot:
 
     def preflight(self) -> str:
         """What has to be true before the first run, so that a later failure means something."""
-        problem = (self.authority_problem() or self.finish_interrupted()
-                   or self.lane.branch_problem())
+        problem = (self.authority_problem() or self.policy_problem()
+                   or self.finish_interrupted() or self.lane.branch_problem())
         if not problem and self.cfg.push:
             problem = self.lane.follow()
         if problem:
             return problem
+        self.lane.sweep()
         if self.cfg.mode == "auto":
-            tier, source = self._tier()
-            if self.cfg.operation == config.OP_INTEGRATION and tier != "reversible":
-                return (f"this repository's policy makes {self.cfg.operation} {tier} ({source}), "
-                        "so a person lands here")
-            if tier == "irreversible":
-                return f"{self.cfg.operation} is irreversible here ({source}); a person lands"
             state, reason = self.lane.check("HEAD")
             if state != "passed":
                 return (f"{self.cfg.branch} does not pass its own check to begin with (it runs in "
@@ -190,27 +203,53 @@ class Autopilot:
     def finish_interrupted(self) -> str:
         """A landing the last process did not see through: put on record, or given back.
 
-        Asked after `authority_problem`, and only in the mode that lands: finishing a push is
+        Asked after `authority_problem` and `policy_problem`, and only in the mode that lands: finishing a push is
         landing, whoever started it.
         """
         if self.cfg.mode != "auto":
             return ""
-        intent, commit, problem = self.lane.interrupted()
-        if problem or not intent:
-            return problem
+        intent, got = self.lane.recover()
+        if got is None:
+            return ""
         item = str(intent["item"])
-        if commit:
-            if not intent.get("recorded"):
-                got = Landing(HALT, "", commit=commit, patch=str(intent["patch"]))
-                self.landed(item, str(intent["task_id"]), got, bool(intent["approved"]))
-            problem = self.lane.finish_push(commit) if self.cfg.push else ""
-            if not problem:
-                self.lane.forget_intent()
-            return problem
-        why = "the autopilot stopped between accepting this and committing it"
-        if self._item(item) and queueing.queue_requeue(item, why):
-            self.record("requeued", item=item, reason=why)
+        if got.commit and got.commit != intent.get("recorded"):
+            self.landed(item, str(intent["task_id"]), got, bool(intent["approved"]))
+        if got.outcome == HALT:
+            return got.reason
+        if got.outcome == AGAIN and intent.get("recorded"):
+            self.record(WITHDRAWN, item=item)
+        if got.outcome == AGAIN and self._item(item) and queueing.queue_requeue(item, got.reason):
+            self.record("requeued", item=item, reason=got.reason)
         self.lane.forget_intent()
+        return ""
+
+    def keep(self) -> tuple[str, bool]:
+        """A person closes a landing that was cut short: `(item, whether it did land)`."""
+        intent, there = self.lane.close()
+        item = str(intent.get("item") or "")
+        if item and there:
+            if self._item(item):
+                queueing.queue_set_status("local", item, "done", "closed by a person", {},
+                                          str(intent["task_id"]))
+        elif item:
+            if intent.get("recorded"):
+                self.record(WITHDRAWN, item=item)
+            if self._item(item):  # cancelled, so that nothing that depends on it starts
+                self._drop(item)
+        self.record("closed", item=item)
+        self.lane.forget_intent()
+        return item, there
+
+    def policy_problem(self) -> str:
+        """What this repository's own operation table says about landing here."""
+        if self.cfg.mode != "auto":
+            return ""
+        tier, source = self._tier()
+        if self.cfg.operation == config.OP_INTEGRATION and tier != "reversible":
+            return (f"this repository's policy makes {self.cfg.operation} {tier} ({source}), "
+                    "so a person lands here")
+        if tier == "irreversible":
+            return f"{self.cfg.operation} is irreversible here ({source}); a person lands"
         return ""
 
     def _tier(self) -> tuple[str, str]:
@@ -340,7 +379,7 @@ class Autopilot:
             queueing.queue_set_status("local", item, "done", f"landed as {got.commit[:12]}", {},
                                       task_id)
         self.record(LANDED, item=item, task_id=task_id, commit=got.commit, patch=got.patch,
-                    branch=self.cfg.branch, operation=self.cfg.operation)
+                    branch=self.cfg.branch, push=self.cfg.push, operation=self.cfg.operation)
         LANDING_TASKS.audit(self.root, {
             "ts": self.lane.clock.stamp(), "action": "autopilot_landed", "task_id": task_id,
             "commit": got.commit, "branch": self.cfg.branch, "scope": self.cfg.scope,
@@ -348,7 +387,7 @@ class Autopilot:
         if got.outcome == LANDED:
             self.lane.forget_intent()
         else:
-            self.lane.recorded()
+            self.lane.recorded(got.commit)
 
     def settle(self, row: dict, approved_patch: str = "") -> None:
         """Decide one finished item: land it, send it back, or ask."""
@@ -500,7 +539,7 @@ class Autopilot:
             self.halted = self.lane.follow()
             if self.halted:
                 return False
-            self.expected_tip = self.lane.remote_tip()
+            self.expected_tip = self.lane.tip()
         tip = self.lane.tip()
         if self.cfg.mode == "auto" and tip != self.expected_tip:
             self.halted = f"{self.cfg.branch} moved to {tip[:12]} and the autopilot did not move it"

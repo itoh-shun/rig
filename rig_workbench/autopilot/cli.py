@@ -17,7 +17,7 @@ from ..ports.local import CONSOLE, LOCAL_FILES, OS_ENV, SUBPROCESS, SYSTEM_CLOCK
 from . import config, loop, remote
 from .config import Config, ConfigError, git
 from .judge import judge_task
-from .lane import LANDED, AsAutopilot, Lane
+from .lane import AsAutopilot, Lane
 from .ledger import Ledger, LedgerError
 
 
@@ -40,7 +40,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="what is running, waiting and landed")
     p = sub.add_parser("stop", help="stop before the next step; running items finish")
     p.add_argument("reason", nargs="?", default="no reason given")
-    sub.add_parser("resume", help="lift a stop")
+    p = sub.add_parser("resume", help="lift a stop")
+    p.add_argument("--keep", action="store_true",
+                   help="also close the item whose landing was cut short, instead of doing it again")
+    p.add_argument("--remote", default="origin", help="where the shared queue is, for --keep")
     p = sub.add_parser("grant", help="allow landing on a branch that ships, for a time")
     p.add_argument("--branch", required=True)
     p.add_argument("--scope", choices=config.SCOPES, required=True)
@@ -99,13 +102,19 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
     if action == "init":
         return _init(args, root, out)
     if action == "stop":
-        path = loop.stop_path(root)
-        LOCAL_FILES.mkdir(path.parent)
-        LOCAL_FILES.write_text(path, args.reason + "\n")
+        _stop(root, args.reason)
         out.out("stopped: nothing new starts and nothing lands. Items already running finish.")
         return exitcodes.OK
     if action == "resume":
         _person_only(action)
+        if args.keep:
+            cfg, text = config.load(root, LOCAL_FILES)
+            with loop.single(root):
+                item, there = loop.Autopilot(_lane(root, cfg), text, out).keep()
+            if item.startswith("shared-") and not there:
+                Ledger(root, SUBPROCESS, SYSTEM_CLOCK, args.remote).cancel(item[len("shared-"):])
+            out.out(f"#{item} is closed: " + ("it landed" if there else "it will not land")
+                    if item else "no landing on record was open")
         loop.stop_path(root).unlink(missing_ok=True)
         out.out("the stop is lifted. `rig-wb autopilot run` starts it again")
         return exitcodes.OK
@@ -144,7 +153,8 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
         cfg = dataclasses.replace(cfg, push=args.remote)
         lane = _lane(root, cfg)
         pilot = loop.Autopilot(lane, text, out)
-        problem = pilot.authority_problem() or pilot.finish_interrupted()
+        problem = (pilot.authority_problem() or pilot.policy_problem()
+                   or pilot.finish_interrupted())
         if not problem:
             remote.follow(lane, args.remote)
             problem = pilot.preflight()
@@ -153,6 +163,12 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
         if not remote.collect(lane, ledger, out, pilot):
             out.out("nothing was delivered")
         return exitcodes.OK
+
+
+def _stop(root: pathlib.Path, why: str) -> None:
+    path = loop.stop_path(root)
+    LOCAL_FILES.mkdir(path.parent)
+    LOCAL_FILES.write_text(path, why + "\n")
 
 
 def _init(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> int:
@@ -220,7 +236,7 @@ def _status(root: pathlib.Path, cfg: Config, lane: Lane, out: Presenter) -> int:
     out.out(f"mode {cfg.mode}, lands on {cfg.branch} ({cfg.operation}), scope {cfg.scope}")
     if LOCAL_FILES.is_file(loop.stop_path(root)):
         out.out("STOPPED: " + LOCAL_FILES.read_text(loop.stop_path(root)).strip())
-    landed = [r for r in rows if r.get("event") == LANDED]
+    landed = list(loop.standing(rows).values())
     out.out(f"landed {len(landed)}, running {len(pilot.open_runs)}, waiting for a person "
             f"{len(pilot.asked)}")
     for item, (did, _) in pilot.asked.items():
@@ -232,26 +248,36 @@ def _status(root: pathlib.Path, cfg: Config, lane: Lane, out: Presenter) -> int:
 
 def _revert(item: str, root: pathlib.Path, lane: Lane, out: Presenter) -> int:
     _person_only("revert")
-    row = next((r for r in reversed(loop.read_log(lane))
-                if r.get("event") == LANDED and str(r.get("item")) == item), None)
+    row = loop.standing(loop.read_log(lane)).get(item)
     if row is None:
-        raise ConfigError(f"#{item} was not landed by the autopilot in this clone")
-    problem = lane.branch_problem()
+        raise ConfigError(f"#{item} is not a landing of the autopilot in this clone")
+    # Whatever comes of it, a landing somebody had to undo is a reason to look before the next.
+    _stop(root, f"a person asked to revert #{item}")
+    # It is undone where it landed. `collect` pushes even when `push` is not set.
+    lane = _lane(root, dataclasses.replace(lane.cfg, push=str(row.get("push") or "")))
+    if lane.unfinished():
+        raise ConfigError("a landing in this clone is not finished, and undoing this one would "
+                          "send that one too. `rig-wb autopilot resume` and `run` settle it, or "
+                          "`resume --keep` closes it as it stands")
+    # The person asked to undo one landing. What goes out is that, and nothing beside it.
+    problem = lane.branch_problem() or (lane.follow() if lane.cfg.push else "")
     if problem:
         raise ConfigError(problem)
-    rc, text, err = git(lane.proc, root, "revert", "--no-edit", str(row["commit"]))
+    before, commit = lane.tip(), str(row["commit"])
+    if git(lane.proc, root, "merge-base", "--is-ancestor", commit, before)[0]:
+        raise ConfigError(f"{commit[:12]} is not on {lane.cfg.branch} any more")
+    rc, text, err = git(lane.proc, root, "revert", "--no-edit", commit)
     if rc != 0:
         git(lane.proc, root, "revert", "--abort")
         raise ConfigError(f"later work depends on it, so it does not revert cleanly: "
                           f"{(err or text).strip()[:300]}")
-    if lane.cfg.push:
-        refused = lane.publish()
-        if refused:
-            out.err(f"[WARN] undone in this clone only; the push was refused: {refused}")
-    # A landing somebody had to undo is a reason to look before the next one.
-    path = loop.stop_path(root)
-    LOCAL_FILES.write_text(path, f"#{item} was reverted\n")
+    refused = lane.publish() if lane.cfg.push else ""
+    if refused:
+        git(lane.proc, root, "reset", "--hard", before)
+        raise ConfigError(f"nothing was undone: the push to {lane.cfg.push} did not go through: "
+                          f"{refused}")
+    _stop(root, f"#{item} was reverted")
     pilot = loop.Autopilot(lane, "", out)
-    pilot.record("reverted", item=item, commit=lane.tip(), reason=f"undoes {row['commit'][:12]}")
+    pilot.record(loop.REVERTED, item=item, commit=lane.tip(), reason=f"undoes {commit[:12]}")
     out.out("the autopilot is stopped until `rig-wb autopilot resume`")
     return exitcodes.OK

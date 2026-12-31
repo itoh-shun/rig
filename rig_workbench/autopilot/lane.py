@@ -21,6 +21,7 @@ and `halt` (the branch is not what the lane left there, so nothing more may land
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import pathlib
@@ -42,6 +43,11 @@ HALT = "halt"
 #: lane starts that change again on the new tip, and gives up into `retry`.
 STALE = "stale"
 REMOTE_TRIES = 3
+
+#: How a person settles a landing that was cut short. Both halves have to be true.
+WAY_OUT = ("Push what should stay, or put {branch} back to {tip}. After that `rig-wb autopilot run` "
+           "carries on, and does an item again that is not on the branch; `rig-wb autopilot "
+           "resume --keep` closes that item instead")
 
 CHECK_TAIL = 3000
 _TASK_ID = re.compile(r"^rig-\d{8}-\d{6}-[a-z0-9][a-z0-9-]*$")
@@ -131,52 +137,123 @@ class Lane:
     def _keep(self, name: str, value: dict) -> None:
         path = state_dir(self.root) / name
         self.files.mkdir(path.parent)
-        self.files.write_text(path, json.dumps(value, indent=1))
+        # Whole or not at all: half a record would stop every later run.
+        half = path.with_suffix(".tmp")
+        self.files.write_text(half, json.dumps(value, indent=1))
+        half.replace(path)
 
     # ── a landing that was cut short ────────────────────────────────────────────────────
     def forget_intent(self) -> None:
         """The landing under way is over: on record, and where it was going."""
         self._keep("landing.json", {})
 
-    def recorded(self) -> None:
-        """The landing under way is on record, and the remote does not have it yet."""
-        self._keep("landing.json", {**self._note("landing.json"), "recorded": True})
+    def unfinished(self) -> bool:
+        return bool(self._note("landing.json"))
 
-    def interrupted(self) -> tuple[dict, str, str]:
-        """`(what was being landed, its commit if there is one, a problem)`.
+    def close(self) -> tuple[dict, bool]:
+        """What the landing under way was, and whether its commit is where it was going. Refuses
+        while the commit is on the branch here and nowhere else: that is not settled yet."""
+        try:
+            intent = self._note("landing.json")
+        except RuntimeError:
+            return {}, False
+        if not intent:
+            return {}, False
+        trailer, branch = f"Rig-Task: {intent['task_id']}", f"refs/heads/{intent['branch']}"
+        here = bool(self.commit_with(trailer, f"{intent['tip']}..{branch}"))
+        if not intent["push"]:
+            return intent, here
+        to = dataclasses.replace(self, cfg=dataclasses.replace(
+            self.cfg, branch=intent["branch"], push=intent["push"]))
+        there = bool(self.commit_with(trailer, f"{intent['tip']}..{to.remote_tip()}"))
+        if here and not there:
+            raise RuntimeError(f"it is on {intent['branch']} here and not on {intent['push']}. "
+                               f"Push it, or put the branch back to {intent['tip'][:12]}, first")
+        return intent, there
+
+    def recorded(self, commit: str) -> None:
+        """The landing under way is on record, and the remote does not have it yet."""
+        self._keep("landing.json", {**self._note("landing.json"), "recorded": commit})
+
+    def rules(self) -> list:
+        """What a landing was allowed by. A person may have changed it since."""
+        c = self.cfg
+        return [c.scope, list(c.protected), list(c.check), c.land_warnings]
+
+    def recover(self) -> tuple[dict, Landing | None]:
+        """What became of a landing the last process did not see to its end, or `({}, None)`.
 
         `accept`, the commit and the push are three steps, and a process can die between them.
-        What the last one left is measured again as the lane would have measured it. It is
-        thrown away only when it is, to the byte, what the lane made: the same content is
-        still on the task's branch.
+        Only three answers act: it is where it was going (`landed`), it is exactly what the
+        lane made and may still be sent, or it is exactly that and may not, so it is taken back
+        to be done again. Whatever differs from what the lane made is a person's to settle.
         """
         intent = self._note("landing.json")
         if not intent:
-            return {}, "", ""
-        tip, what = str(intent["tip"]), f"a landing of {intent['task_id']} was cut short"
+            return {}, None
+        task, tip = str(intent["task_id"]), str(intent["tip"])
+
+        def answer(outcome: str, why: str = "", commit: str = "") -> tuple[dict, Landing]:
+            return intent, Landing(outcome, why, commit=commit, patch=str(intent["patch"]))
+
+        def person(why: str) -> tuple[dict, Landing]:
+            return answer(HALT, f"the landing of {task} was cut short, and {why}. "
+                          + WAY_OUT.format(branch=intent["branch"], tip=tip[:12]))
         rc, branch, _ = git(self.proc, self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
         if rc != 0 or branch.strip() != intent["branch"] or self.cfg.branch != intent["branch"]:
-            return intent, "", f"{what} on {intent['branch']}; finish it there first"
+            return answer(HALT, f"the landing of {task} was cut short on {intent['branch']}, "
+                          "which is not where this lands now. Go back to that branch and "
+                          "configuration to finish it")
         if intent["push"] != self.cfg.push:
-            return intent, "", (f"{what}. It was going to {intent['push'] or 'this clone only'}, and "
-                                "this command lands somewhere else")
-        commit = self.commit_with(f"Rig-Task: {intent['task_id']}", f"{tip}..HEAD")
-        if commit:
-            made = git_out(self.proc, self.root, "rev-parse", f"{commit}^{{tree}}", f"{commit}^")
-            if made.split() == [intent["tree"], tip]:
-                return intent, commit, ""
-            if self.tip() != commit or self._dirty():
-                return intent, "", (f"{what}: {commit[:12]} is not what was checked, and there is "
-                                    "other work on top of it")
-            git_out(self.proc, self.root, "reset", "--quiet", "--hard", tip)
-        elif self._dirty():
-            ours = (self.tip() == tip
-                    and git_out(self.proc, self.root, "write-tree") == intent["tree"]
-                    and git(self.proc, self.root, "diff", "--quiet")[0] == 0)
-            if not ours:
-                return intent, "", f"{what}, and this checkout holds changes that are not it"
-            git_out(self.proc, self.root, "reset", "--quiet", "--hard", "HEAD")
-        return intent, "", ""
+            return answer(HALT, f"the landing of {task} was cut short on its way to "
+                          f"{intent['push'] or 'this clone only'}, which is not where this lands "
+                          "now. Finish it with the command that started it (`collect` always "
+                          "pushes, `run` only when `push` is set)")
+        trailer, remote = f"Rig-Task: {task}", ""
+        if self.cfg.push:
+            remote = self.remote_tip()
+            there = self.commit_with(trailer, f"{tip}..{remote}")
+            if there:
+                return answer(LANDED, commit=there)
+        commit = self.commit_with(trailer, f"{tip}..HEAD")
+        if not commit:
+            if self.tip() != tip:
+                return person("the branch has moved without it, or with a commit that no longer "
+                              "says what it is")
+            if self._dirty():
+                if (git_out(self.proc, self.root, "write-tree") != intent["tree"]
+                        or git(self.proc, self.root, "diff", "--quiet")[0] != 0):
+                    return person("this checkout holds changes that are not it")
+                git_out(self.proc, self.root, "reset", "--quiet", "--hard", "HEAD")
+            return answer(RETRY, "it was accepted and is not on the branch")
+        made = git_out(self.proc, self.root, "rev-parse", f"{commit}^{{tree}}", f"{commit}^")
+        if made.split() != [intent["tree"], tip]:
+            return person(f"{commit[:12]} is not what was checked: a commit hook or a person "
+                          "changed it")
+        if not self.cfg.push:
+            return answer(LANDED, commit=commit)
+        if self.tip() != commit:
+            return person("there are commits on top of it that the autopilot did not make")
+        if remote == tip and intent["rules"] == self.rules():
+            problem = self.publish()
+            if not problem:
+                return answer(LANDED, commit=commit)
+            if not self._overtaken(tip):
+                return answer(HALT, f"{commit[:12]} landed here and {self.cfg.push} refused it: "
+                                    f"{problem}. "
+                              + WAY_OUT.format(branch=intent["branch"], tip=tip[:12]), commit)
+        if self._dirty():
+            return person("this checkout holds changes that are not it")
+        git_out(self.proc, self.root, "reset", "--quiet", "--hard", tip)
+        return answer(RETRY, "it was never sent, and since then the branch moved or the rules "
+                             "it was allowed by changed")
+
+    def _overtaken(self, tip: str) -> bool:
+        """Whether a push was refused because somebody else's got there first."""
+        try:
+            return self.remote_tip() != tip
+        except RuntimeError:
+            return False
 
     def commit_with(self, trailer: str, where: str = "HEAD") -> str:
         """The commit whose message carries that line, or an empty string."""
@@ -229,29 +306,33 @@ class Lane:
 
     def follow(self) -> str:
         """Bring this clone's branch up to the remote's. Fast-forward only; returns a problem."""
+        name, there = self.cfg.branch, f"{self.cfg.push}/{self.cfg.branch}"
         try:
-            self.remote_tip()
-            git_out(self.proc, self.root, "merge", "--quiet", "--ff-only", "FETCH_HEAD")
+            remote = self.remote_tip()
+            extra = git_out(self.proc, self.root, "log", "--format=%h %s", f"{remote}..HEAD")
+            if extra:
+                return (f"{name} here has commits {there} does not, starting with "
+                        f"{extra.splitlines()[-1][:100]}. The autopilot sends only its own: push "
+                        "them, or put the branch back")
+            git_out(self.proc, self.root, "merge", "--quiet", "--ff-only", remote)
         except RuntimeError as exc:
-            return f"{self.cfg.branch} cannot follow {self.cfg.push}: {exc}"
+            return f"{name} cannot follow {there}: {exc}"
         return ""
 
-    def finish_push(self, commit: str) -> str:
-        """Push a landing that was committed and never sent. That commit and nothing else."""
-        if git(self.proc, self.root, "merge-base", "--is-ancestor", commit,
-               self.remote_tip())[0] == 0:
-            return ""
-        if self.tip() != commit:
-            return (f"{commit[:12]} landed here and is not on {self.cfg.push} yet, and there are "
-                    "commits on top of it that the autopilot did not make")
-        problem = self.publish()
-        return f"{commit[:12]} landed here and {self.cfg.push} refused it: {problem}" if problem else ""
-
     def publish(self) -> str:
-        """Push the branch, never forced. Returns a problem, or an empty string."""
+        """Push the branch, never forced. Returns a problem, or an empty string.
+
+        A push can arrive and its answer get lost. What counts is what the remote has.
+        """
         rc, out, err = git(self.proc, self.root, "push", "--quiet", self.cfg.push,
                            f"HEAD:refs/heads/{self.cfg.branch}")
-        return "" if rc == 0 else (err or out).strip()[:400]
+        if rc == 0:
+            return ""
+        with contextlib.suppress(RuntimeError):
+            if git(self.proc, self.root, "merge-base", "--is-ancestor", "HEAD",
+                   self.remote_tip())[0] == 0:
+                return ""
+        return (err or out).strip()[:400] or f"git push exited {rc}"
 
     # ── the check, and what it has already answered ─────────────────────────────────────
     def check(self, commit: str) -> tuple[str, str]:
@@ -276,7 +357,7 @@ class Lane:
             where = pathlib.Path(made).resolve() / self.root.name
             git_out(self.proc, self.root, "worktree", "add", "--quiet", "--detach", str(where),
                     commit)
-            try:
+            try:  # `sweep` clears this up when the process does not live to
                 ok, reason = self._run_check(where)
                 left = git_out(self.proc, where, "status", "--porcelain") if ok else ""
             finally:
@@ -289,6 +370,18 @@ class Lane:
                              f"is not what would land: {left.splitlines()[0]}")
         self._keep("checked-trees.json", dict([*seen.items(), (tree, key)][-200:]))
         return "passed", ""
+
+    def sweep(self) -> None:
+        """Remove the checkouts of checks that were killed. Only what git says is a worktree of
+        this clone, in the place and under the name `check` uses."""
+        temp = pathlib.Path(tempfile.gettempdir()).resolve()
+        for line in git_out(self.proc, self.root, "worktree", "list", "--porcelain").splitlines():
+            where = pathlib.Path(line.removeprefix("worktree "))
+            if (line.startswith("worktree ") and where.parent.parent == temp
+                    and where.parent.name.startswith("rig-check-")):
+                git(self.proc, self.root, "worktree", "remove", "--force", str(where))
+                with contextlib.suppress(OSError):
+                    where.parent.rmdir()
 
     def _run_check(self, where: pathlib.Path) -> tuple[bool, str]:
         try:
@@ -449,7 +542,8 @@ class Lane:
         # 6. accept
         self._keep("landing.json", {"item": item_id, "task_id": task_id, "tip": tip,
                                     "tree": tree, "patch": joined, "approved": approved,
-                                    "branch": self.cfg.branch, "push": self.cfg.push})
+                                    "branch": self.cfg.branch, "push": self.cfg.push,
+                                    "rules": self.rules()})
         rc, text = self.rig("wb", "accept", task_id)
         if rc != 0:
             self.forget_intent()
@@ -479,6 +573,10 @@ class Lane:
         self.rig("wb", "record-commit", task_id, commit)
         if self.cfg.push:
             problem = self.publish()
+            if problem and self._overtaken(tip):
+                return dataclasses.replace(
+                    self._undo(tip, f"somebody pushed to {self.cfg.branch} first", joined,
+                               sessions), outcome=RETRY)
             if problem:
                 return Landing(HALT, f"{commit[:12]} landed in this clone and the push was "
                                      f"refused: {problem}", commit=commit, patch=joined,
