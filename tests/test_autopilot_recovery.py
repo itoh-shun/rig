@@ -314,7 +314,7 @@ def test_a_landing_the_host_will_never_take_can_be_closed(host, monkeypatch):  #
     # Still here and nowhere else: neither landed nor given up.
     assert "put the branch back" in repo.rig("autopilot", "resume", "--keep").stderr
     repo.git("reset", "-q", "--hard", "origin/main")
-    assert "it will not land" in repo.rig("autopilot", "resume", "--keep").stdout
+    assert "will not be landed" in repo.rig("autopilot", "resume", "--keep").stdout
     guard.unlink()
     assert "nothing left to run" in repo.run()
     assert repo.landed() == [], "what was given up does not come back, nor what builds on it"
@@ -332,8 +332,11 @@ def test_a_delivery_given_up_does_not_come_back(host):  # noqa: F811
     guard.chmod(0o755)
     lander.rig("autopilot", "collect")
     lander.git("reset", "-q", "--hard", "origin/rig/auto")
-    assert "it will not land" in lander.rig("autopilot", "resume", "--keep").stdout
+    # The shared queue cannot be told: nothing is forgotten, and the same command works later.
+    guard.write_text("#!/bin/sh\nexit 1\n")
+    assert lander.rig("autopilot", "resume", "--keep").returncode == 2
     guard.unlink()
+    assert "will not be landed" in lander.rig("autopilot", "resume", "--keep").stdout
     assert "nothing was delivered" in lander.rig("autopilot", "collect").stdout
     assert "[cancelled]" in lander.rig("autopilot", "queue", "list").stdout
 
@@ -380,12 +383,121 @@ def test_a_push_whose_answer_was_lost_is_a_push(host, monkeypatch):  # noqa: F81
     assert "landed 1" in repo.rig("autopilot", "status").stdout
 
 
+def test_a_push_nobody_can_answer_for_is_not_taken_back(host, monkeypatch):  # noqa: F811
+    """The answer is lost and the remote cannot be asked either, until the next start."""
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
+    repo = cut_before_the_push(host)
+    lose_the_answer(repo)
+    down = []
+
+    class Drops:
+        def run(self, argv, **options):
+            if argv[:2] == ["git", "push"]:
+                down.append(1)
+            if argv[:2] == ["git", "fetch"] and len(down) == 1:
+                down.append(1)  # the first question after the push fails, later ones do not
+                return subprocess.CompletedProcess(argv, 128, "", "network is down")
+            return SUBPROCESS.run(argv, **options)
+    intent, got = lane_of(repo, Drops()).recover()
+    assert len(down) == 2 and got.outcome == "halt" and got.commit
+    assert repo.landed() == ["write docs/one.md one"]
+    repo.run()
+    assert host_main(host) == ["write docs/one.md one"]
+    assert "landed 1" in repo.rig("autopilot", "status").stdout
+
+
+def test_a_policy_somebody_pushes_during_a_run_stops_it(host):  # noqa: F811
+    repo = host("a")
+    (repo.path / ".gitignore").write_text(".rig/*\n!.rig/policy/\n__pycache__/\n")
+    repo.git("commit", "-qam", "share the policy")
+    repo.git("push", "-q", "origin", "HEAD:main", "HEAD:rig/auto")
+    repo.git("fetch", "-q", "origin")
+    repo.git("branch", "-f", "main", "origin/main")
+    other = host("b")
+    other.git("checkout", "-q", "main")
+    body = json.dumps({"operations": {"merge_default_branch": "irreversible"}})
+    on_main(repo, max_parallel=1, check=[sys.executable, "-c", (
+        "import pathlib,subprocess\n"
+        f"o=pathlib.Path({str(other.path)!r}); p=o/'.rig/policy/p.json'\n"
+        "if pathlib.Path('docs/one.md').exists() and not p.exists():\n"
+        f"    p.parent.mkdir(parents=True); p.write_text({body!r})\n"
+        "    for a in (['pull','-q','origin','main'],['add','-A'],['commit','-qm','POLICY'],"
+        "['push','-q','origin','main']):\n"
+        "        subprocess.run(['git',*a],cwd=o,check=True)\n")])
+    repo.rig("autopilot", "grant", "--branch", "main", "--scope", "all", "--days", "1")
+    repo.add("write docs/one.md one")
+    out = repo.run()
+    assert "a person lands" in out, out
+    assert host_main(host)[-1] == "POLICY"
+
+
+def test_a_delivery_cancelled_while_it_is_checked_does_not_land(host):  # noqa: F811
+    lander, one = host("lander"), host("one")
+    one.configure()
+    cancel = (f"import pathlib,subprocess,sys,os\nif pathlib.Path('docs/one.md').exists():\n"
+              f"    subprocess.run([sys.executable,'-m','rig_workbench.cli','autopilot','queue',"
+              f"'cancel','1'],cwd={str(lander.path)!r},env={{**os.environ,'PYTHONPATH':"
+              f"{str(REPO_ROOT)!r}}},check=True)\n")
+    lander.configure(check=[sys.executable, "-c", cancel])
+    lander.rig("autopilot", "queue", "add", "write docs/one.md x", "--type", "documentation")
+    one.rig("autopilot", "work", "--worker", "one")
+    assert "is cancelled in the shared queue" in lander.rig("autopilot", "collect").stdout
+    assert lander.landed() == []
+
+
+def test_nothing_builds_on_a_landing_that_was_reverted(host):  # noqa: F811
+    lander, one = host("lander"), host("one")
+    for repo in (lander, one):
+        repo.configure(max_parallel=1)
+    lander.rig("autopilot", "queue", "add", "write docs/one.md x", "--type", "documentation")
+    lander.rig("autopilot", "queue", "add", "write docs/two.md x", "--depends-on", "1")
+    one.rig("autopilot", "work", "--worker", "one")
+    guard = pathlib.Path(host.bare) / "hooks" / "update"
+    guard.write_text('#!/bin/sh\n[ "$1" != refs/heads/rig/queue ]\n')
+    guard.chmod(0o755)
+    lander.rig("autopilot", "collect")
+    assert lander.rig("autopilot", "revert", "shared-1").returncode != 0  # the queue is not told
+    guard.unlink()
+    lander.rig("autopilot", "resume")
+    assert "was reverted since" in lander.rig("autopilot", "collect").stdout
+    assert "landed 0" in lander.rig("autopilot", "status").stdout
+    assert "nothing to take" in one.rig("autopilot", "work", "--worker", "one").stdout
+
+
+def test_a_revert_the_shared_queue_missed_is_told_later(host):  # noqa: F811
+    lander, one = host("lander"), host("one")
+    for repo in (lander, one):
+        repo.configure()
+    lander.rig("autopilot", "queue", "add", "write docs/one.md x", "--type", "documentation")
+    one.rig("autopilot", "work", "--worker", "one")
+    assert "landed as" in lander.rig("autopilot", "collect").stdout
+    guard = pathlib.Path(host.bare) / "hooks" / "update"
+    guard.write_text('#!/bin/sh\n[ "$1" != refs/heads/rig/queue ]\n')
+    guard.chmod(0o755)
+    assert "is undone" in lander.rig("autopilot", "revert", "shared-1").stderr
+    guard.unlink()
+    lander.rig("autopilot", "resume")
+    lander.rig("autopilot", "collect")
+    assert "[cancelled]" in lander.rig("autopilot", "queue", "list").stdout
+
+
+def test_nothing_local_builds_on_a_landing_that_was_reverted(repo):
+    repo.configure(max_parallel=1)
+    repo.add("write docs/one.md one")
+    repo.run()
+    repo.add("write docs/two.md two", "1")
+    repo.rig("autopilot", "revert", "1")
+    repo.rig("autopilot", "resume")
+    repo.run()
+    assert not (repo.path / "docs/two.md").exists()
+
+
 def test_an_unsent_landing_a_person_renamed_does_not_land_twice(host, monkeypatch):  # noqa: F811
     monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
     repo = cut_before_the_push(host)
     repo.git("commit", "-q", "--amend", "-m", "better words")
     repo.git("push", "-q", "origin", "main")
-    assert "no longer says what it is" in repo.run()
+    assert "names it now" in repo.run()
     assert host_main(host) == ["better words"]
     repo.rig("autopilot", "resume", "--keep")
     assert "nothing left to run" in repo.run()

@@ -44,6 +44,10 @@ HALT = "halt"
 STALE = "stale"
 REMOTE_TRIES = 3
 
+#: What became of a push: it is there, the remote said no, somebody else's got there first, or
+#: neither the answer nor the remote could be read.
+SENT, REFUSED, OVERTAKEN, UNKNOWN = "sent", "refused", "overtaken", "unknown"
+
 #: How a person settles a landing that was cut short. Both halves have to be true.
 WAY_OUT = ("Push what should stay, or put {branch} back to {tip}. After that `rig-wb autopilot run` "
            "carries on, and does an item again that is not on the branch; `rig-wb autopilot "
@@ -218,8 +222,11 @@ class Lane:
         commit = self.commit_with(trailer, f"{tip}..HEAD")
         if not commit:
             if self.tip() != tip:
-                return person("the branch has moved without it, or with a commit that no longer "
-                              "says what it is")
+                return answer(HALT, f"the landing of {task} was cut short, and no commit on "
+                              f"{intent['branch']} names it now. If its change is there under "
+                              "another message, or is not wanted, `rig-wb autopilot resume --keep` "
+                              "closes it. Only if it is not there, put the branch back to "
+                              f"{tip[:12]}, and `rig-wb autopilot run` does it again")
             if self._dirty():
                 if (git_out(self.proc, self.root, "write-tree") != intent["tree"]
                         or git(self.proc, self.root, "diff", "--quiet")[0] != 0):
@@ -235,25 +242,18 @@ class Lane:
         if self.tip() != commit:
             return person("there are commits on top of it that the autopilot did not make")
         if remote == tip and intent["rules"] == self.rules():
-            problem = self.publish()
-            if not problem:
+            state, said = self.publish()
+            if state == SENT:
                 return answer(LANDED, commit=commit)
-            if not self._overtaken(tip):
-                return answer(HALT, f"{commit[:12]} landed here and {self.cfg.push} refused it: "
-                                    f"{problem}. "
+            if state != OVERTAKEN:
+                return answer(HALT, f"{commit[:12]} landed here and {self.cfg.push} refused it or "
+                                    f"did not answer: {said}. "
                               + WAY_OUT.format(branch=intent["branch"], tip=tip[:12]), commit)
         if self._dirty():
             return person("this checkout holds changes that are not it")
         git_out(self.proc, self.root, "reset", "--quiet", "--hard", tip)
         return answer(RETRY, "it was never sent, and since then the branch moved or the rules "
                              "it was allowed by changed")
-
-    def _overtaken(self, tip: str) -> bool:
-        """Whether a push was refused because somebody else's got there first."""
-        try:
-            return self.remote_tip() != tip
-        except RuntimeError:
-            return False
 
     def commit_with(self, trailer: str, where: str = "HEAD") -> str:
         """The commit whose message carries that line, or an empty string."""
@@ -319,20 +319,25 @@ class Lane:
             return f"{name} cannot follow {there}: {exc}"
         return ""
 
-    def publish(self) -> str:
-        """Push the branch, never forced. Returns a problem, or an empty string.
+    def publish(self) -> tuple[str, str]:
+        """Push the branch, never forced: `(what became of it, what git said)`.
 
-        A push can arrive and its answer get lost. What counts is what the remote has.
+        A push can arrive and its answer get lost, so after a failure what counts is what the
+        remote has. When that cannot be read either, nobody knows, and nothing may be undone.
         """
         rc, out, err = git(self.proc, self.root, "push", "--quiet", self.cfg.push,
                            f"HEAD:refs/heads/{self.cfg.branch}")
         if rc == 0:
-            return ""
-        with contextlib.suppress(RuntimeError):
-            if git(self.proc, self.root, "merge-base", "--is-ancestor", "HEAD",
-                   self.remote_tip())[0] == 0:
-                return ""
-        return (err or out).strip()[:400] or f"git push exited {rc}"
+            return SENT, ""
+        said = (err or out).strip()[:400] or f"git push exited {rc}"
+        try:
+            remote = self.remote_tip()
+        except RuntimeError:
+            return UNKNOWN, said
+        if git(self.proc, self.root, "merge-base", "--is-ancestor", "HEAD", remote)[0] == 0:
+            return SENT, ""
+        behind = git(self.proc, self.root, "merge-base", "--is-ancestor", remote, "HEAD")[0] == 0
+        return (REFUSED if behind else OVERTAKEN), said
 
     # ── the check, and what it has already answered ─────────────────────────────────────
     def check(self, commit: str) -> tuple[str, str]:
@@ -572,14 +577,14 @@ class Lane:
                                    "it, so it was undone", joined, sessions)
         self.rig("wb", "record-commit", task_id, commit)
         if self.cfg.push:
-            problem = self.publish()
-            if problem and self._overtaken(tip):
+            state, said = self.publish()
+            if state == OVERTAKEN:
                 return dataclasses.replace(
                     self._undo(tip, f"somebody pushed to {self.cfg.branch} first", joined,
                                sessions), outcome=RETRY)
-            if problem:
+            if state != SENT:
                 return Landing(HALT, f"{commit[:12]} landed in this clone and the push was "
-                                     f"refused: {problem}", commit=commit, patch=joined,
+                                     f"refused, or not answered: {said}", commit=commit, patch=joined,
                                sessions=sessions)
         return Landing(LANDED, "", commit=commit, patch=joined, sessions=sessions)
 

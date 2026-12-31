@@ -218,6 +218,13 @@ class Ledger:
             return dict(item)
         return self.update(change, f"queue: #{item_id} cancelled")
 
+    def withdraw(self, item_id: str) -> None:
+        """A person undid this item, or gave it up after it was delivered. Unlike `cancel` it
+        applies to a landed item too, so that nothing builds on a change that is gone."""
+        def change(doc: dict) -> None:
+            self._find(doc, item_id).update(status=CANCELLED)
+        self.update(change, f"queue: #{item_id} withdrawn")
+
     # ── helpers ─────────────────────────────────────────────────────────────────────────
     @staticmethod
     def _find(doc: dict, item_id: str) -> dict:

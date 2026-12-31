@@ -17,7 +17,7 @@ from ..ports.local import CONSOLE, LOCAL_FILES, OS_ENV, SUBPROCESS, SYSTEM_CLOCK
 from . import config, loop, remote
 from .config import Config, ConfigError, git
 from .judge import judge_task
-from .lane import AsAutopilot, Lane
+from .lane import OVERTAKEN, REFUSED, SENT, UNKNOWN, AsAutopilot, Lane
 from .ledger import Ledger, LedgerError
 
 
@@ -43,7 +43,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("resume", help="lift a stop")
     p.add_argument("--keep", action="store_true",
                    help="also close the item whose landing was cut short, instead of doing it again")
-    p.add_argument("--remote", default="origin", help="where the shared queue is, for --keep")
     p = sub.add_parser("grant", help="allow landing on a branch that ships, for a time")
     p.add_argument("--branch", required=True)
     p.add_argument("--scope", choices=config.SCOPES, required=True)
@@ -110,10 +109,9 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
         if args.keep:
             cfg, text = config.load(root, LOCAL_FILES)
             with loop.single(root):
-                item, there = loop.Autopilot(_lane(root, cfg), text, out).keep()
-            if item.startswith("shared-") and not there:
-                Ledger(root, SUBPROCESS, SYSTEM_CLOCK, args.remote).cancel(item[len("shared-"):])
-            out.out(f"#{item} is closed: " + ("it landed" if there else "it will not land")
+                item, there = loop.Autopilot(_lane(root, cfg), text, out).keep(
+                    lambda item, to: _withdraw(root, item, to))
+            out.out(f"#{item} is closed: " + ("it landed" if there else "it will not be landed")
                     if item else "no landing on record was open")
         loop.stop_path(root).unlink(missing_ok=True)
         out.out("the stop is lifted. `rig-wb autopilot run` starts it again")
@@ -153,8 +151,7 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
         cfg = dataclasses.replace(cfg, push=args.remote)
         lane = _lane(root, cfg)
         pilot = loop.Autopilot(lane, text, out)
-        problem = (pilot.authority_problem() or pilot.policy_problem()
-                   or pilot.finish_interrupted())
+        problem = pilot.may_not_land() or pilot.finish_interrupted()
         if not problem:
             remote.follow(lane, args.remote)
             problem = pilot.preflight()
@@ -163,6 +160,12 @@ def _dispatch(args: argparse.Namespace, root: pathlib.Path, out: Presenter) -> i
         if not remote.collect(lane, ledger, out, pilot):
             out.out("nothing was delivered")
         return exitcodes.OK
+
+
+def _withdraw(root: pathlib.Path, item: str, to: str) -> None:
+    """Take a delivery out of the shared queue on the remote its landing goes to."""
+    if item.startswith("shared-") and to:
+        Ledger(root, SUBPROCESS, SYSTEM_CLOCK, to).withdraw(item.removeprefix("shared-"))
 
 
 def _stop(root: pathlib.Path, why: str) -> None:
@@ -271,13 +274,23 @@ def _revert(item: str, root: pathlib.Path, lane: Lane, out: Presenter) -> int:
         git(lane.proc, root, "revert", "--abort")
         raise ConfigError(f"later work depends on it, so it does not revert cleanly: "
                           f"{(err or text).strip()[:300]}")
-    refused = lane.publish() if lane.cfg.push else ""
-    if refused:
+    sent, refused = lane.publish() if lane.cfg.push else (SENT, "")
+    if sent in (REFUSED, OVERTAKEN):
         git(lane.proc, root, "reset", "--hard", before)
         raise ConfigError(f"nothing was undone: the push to {lane.cfg.push} did not go through: "
                           f"{refused}")
     _stop(root, f"#{item} was reverted")
     pilot = loop.Autopilot(lane, "", out)
     pilot.record(loop.REVERTED, item=item, commit=lane.tip(), reason=f"undoes {commit[:12]}")
+    pilot.gone(item)
+    if sent == UNKNOWN:
+        raise ConfigError(f"the undo is committed here, and {lane.cfg.push} did not say whether it "
+                          f"arrived ({refused}). `git push {lane.cfg.push} {lane.cfg.branch}` "
+                          "settles it")
+    try:
+        _withdraw(root, item, lane.cfg.push)
+    except LedgerError as exc:
+        raise ConfigError(f"#{item} is undone, and the shared queue still calls it landed. The next "
+                          f"`rig-wb autopilot collect` tells it ({exc})") from exc
     out.out("the autopilot is stopped until `rig-wb autopilot resume`")
     return exitcodes.OK

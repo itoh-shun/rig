@@ -30,6 +30,7 @@ from .config import Config, git, git_out
 from .judge import judge_task
 from .lane import HALT, LANDED, RETRY, Landing, Lane
 from .ledger import DELIVERED, Ledger, Refused
+from .ledger import LANDED as IN_LEDGER_LANDED
 from .loop import Autopilot, read_log, standing
 
 RESULT_PREFIX = "claude/rig-"
@@ -96,9 +97,15 @@ def collect(lane: Lane, ledger: Ledger, out: Presenter, pilot: Autopilot) -> lis
     follow(lane, ledger.remote)
     results: list[tuple[str, str]] = []
     _, doc = ledger.read()
+    rows = read_log(lane)
+    undone = {r.get("commit") for r in rows if r.get("event") == LANDED} - {
+        r.get("commit") for r in standing(rows).values()}
+    for item in doc["items"]:
+        if item["status"] == IN_LEDGER_LANDED and item.get("landed") in undone:
+            ledger.withdraw(str(item["id"]))  # reverted here, and the queue was not told then
     for item in [i for i in doc["items"] if i["status"] == DELIVERED]:
         ident, attempt = str(item["id"]), int(item["attempt"])
-        reason = pilot.authority_problem()
+        reason = pilot.may_not_land()
         if reason:
             raise Refused(reason)
         # One session judges the delivery, and one more if joining the tip alters it.
@@ -119,10 +126,24 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, pilot: Autopilot) -> st
     cfg: Config = lane.cfg
     ident, attempt, head = str(item["id"]), int(item["attempt"]), str(item["head"])
     proc, root, most = lane.proc, lane.root, cfg.limits.max_attempts
+
+    def stop() -> str:
+        """Asked again before `accept`: checking takes long enough for somebody to cancel."""
+        now = next((i for i in ledger.read()[1]["items"] if str(i["id"]) == ident), {})
+        if now.get("status") != DELIVERED or now.get("attempt") != attempt:
+            return f"#{ident} is {now.get('status', 'gone')} in the shared queue by now"
+        return pilot.may_not_land()
+    reason = stop()
+    if reason:
+        return f"left alone: {reason}"
     earlier = lane.commit_with(f"Rig-Source: {head}", lane.remote_tip())
     if earlier:
         # It landed, and the ledger was not told: that push failed, or the process ended.
-        if standing(read_log(lane)).get(f"shared-{ident}", {}).get("commit") != earlier:
+        rows = read_log(lane)
+        if standing(rows).get(f"shared-{ident}", {}).get("commit") != earlier:
+            if any(r.get("event") == LANDED and r.get("commit") == earlier for r in rows):
+                ledger.withdraw(ident)
+                return "it landed earlier and was reverted since"
             pilot.landed(f"shared-{ident}", "", Landing(LANDED, "", commit=earlier))
         ledger.settle(ident, attempt, landed=earlier)
         return f"landed earlier as {earlier[:12]}"
@@ -151,7 +172,7 @@ def _collect_one(lane: Lane, ledger: Ledger, item: dict, pilot: Autopilot) -> st
     if not ok:
         ledger.settle(ident, attempt, reason=reason, max_attempts=most)
         return f"sent back: {reason}"
-    got = lane.land(task_id, f"shared-{ident}", stop=pilot.authority_problem, source=head)
+    got = lane.land(task_id, f"shared-{ident}", stop=stop, source=head)
     pilot.sessions += got.sessions
     if got.commit:
         pilot.landed(f"shared-{ident}", task_id, got)

@@ -185,8 +185,7 @@ class Autopilot:
 
     def preflight(self) -> str:
         """What has to be true before the first run, so that a later failure means something."""
-        problem = (self.authority_problem() or self.policy_problem()
-                   or self.finish_interrupted() or self.lane.branch_problem())
+        problem = (self.may_not_land() or self.finish_interrupted() or self.lane.branch_problem())
         if not problem and self.cfg.push:
             problem = self.lane.follow()
         if problem:
@@ -203,7 +202,7 @@ class Autopilot:
     def finish_interrupted(self) -> str:
         """A landing the last process did not see through: put on record, or given back.
 
-        Asked after `authority_problem` and `policy_problem`, and only in the mode that lands: finishing a push is
+        Asked after `may_not_land`, and only in the mode that lands: finishing a push is
         landing, whoever started it.
         """
         if self.cfg.mode != "auto":
@@ -223,10 +222,21 @@ class Autopilot:
         self.lane.forget_intent()
         return ""
 
-    def keep(self) -> tuple[str, bool]:
-        """A person closes a landing that was cut short: `(item, whether it did land)`."""
+    def may_not_land(self) -> str:
+        """Everything a person may have changed since the last landing. The operation policy is
+        a file in the branch, so somebody can push a new one while the loop runs."""
+        return self.authority_problem() or self.policy_problem()
+
+    def keep(self, tell: Callable[[str, str], None]) -> tuple[str, bool]:
+        """A person closes a landing that was cut short: `(item, whether it did land)`.
+
+        `tell(item, remote)` takes a delivery that will not land out of the shared queue. It
+        goes first: were it to fail after the landing is forgotten, the item would come back.
+        """
         intent, there = self.lane.close()
         item = str(intent.get("item") or "")
+        if item and not there and not self._item(item):
+            tell(item, str(intent["push"]))
         if item and there:
             if self._item(item):
                 queueing.queue_set_status("local", item, "done", "closed by a person", {},
@@ -295,6 +305,11 @@ class Autopilot:
                 queueing.queue_requeue(item, (self._item(item) or {}).get("feedback") or "")
             else:
                 self._drop(item)
+
+    def gone(self, item: str) -> None:
+        """A person undid this landing. What depends on it must not start as if it were there."""
+        if self._item(item):
+            self._drop(item)
 
     def _drop(self, item: str) -> None:
         if (self._item(item) or {}).get("status") == "done":
@@ -396,7 +411,11 @@ class Autopilot:
             self.again(row, str(row.get("note") or "the run failed verification"))
             return
         task_id = self.lane.task_of(self._run_name(item))
-        got: Landing = self.lane.land(task_id, item, approved_patch, stop=self.authority_problem)
+
+        def stop() -> str:
+            taken = not self._ours(self._item(item) or {})
+            return self.may_not_land() or (f"#{item} was changed by hand meanwhile" if taken else "")
+        got: Landing = self.lane.land(task_id, item, approved_patch, stop=stop)
         self.sessions += got.sessions
         if got.outcome == LANDED:
             self.in_a_row = 0
