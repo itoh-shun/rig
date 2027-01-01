@@ -1,13 +1,21 @@
 # Changelog
 
-## [Unreleased]
+## [3.8.0] - 2027-01-01
+
+`/rig:design` now works on screens that already exist: `--refine` proposes a tighter version and
+`--rework` makes it in an isolated worktree, with before and after images. A question a parallel
+run needs a person for waits in a decision inbox instead of the transcript. `rig-wb autopilot` is
+included as an **experimental** feature and does nothing until a person sets it up. Nothing
+existing was removed or renamed. Read *Scope and limitations* below before using `--rework` or
+the autopilot: parts of both have not been tried yet.
 
 ### Added
 
-- **`rig-wb autopilot`: pick the next queued work, run it, and land it, until there is a reason
-  to stop.** `queue go` ran what a person stacked and left every result waiting for a person.
-  The autopilot closes that loop: it picks (oldest first, or in an order a model proposes and
-  code checks), runs items in parallel through `queue go`, and lands what passes one at a time.
+- **[experimental] `rig-wb autopilot`: pick the next queued work, run it, and land it, until there
+  is a reason to stop (#676).** `queue go` ran what a person stacked and left every result
+  waiting for a person. The autopilot closes that loop: it picks (oldest first, or in an order a
+  model proposes and code checks), runs items in parallel through `queue go`, and lands
+  what passes one at a time.
   Before each landing it joins the current tip, re-runs the gate, runs the project's own check in
   a fresh checkout of the result, calls `wb accept` (never with `--force`), and keeps only a
   commit whose tree is the one that was checked. A dependent item starts in the same run once
@@ -19,13 +27,13 @@
   in a row have no "unlimited", and `autopilot revert` undoes one landing and stops the loop.
   `autopilot work` and `collect` let another machine, such as a Claude Code cloud session, take
   one item from a queue kept on a git branch; its result is verified from nothing where it
-  lands. Run once with a real model, on a small practice repository and without the provider CLIs;
-  design and limits: `docs/autopilot.ja.md`.
+  lands. Design and limits: `docs/autopilot.ja.md` (Japanese).
 - **`queue go --only ID`** runs the named items and leaves the rest queued, and
-  **`queue go --timeout SECONDS`** sets how long one provider session may take (600 by default).
-- **`merge_integration_branch`** is a known operation, `reversible` by default.
+  **`queue go --timeout SECONDS`** sets how long one provider session may take (600 by
+  default) (#676).
+- **`merge_integration_branch`** is a known operation, `reversible` by default (#676).
 - **`/rig:design --rework` and recipe `design-rework`: one instruction, a redesigned screen, and
-  the before and after to look at.** `--refine` stops at a proposal and still does. `--rework`
+  the before and after to look at (#675).** `--refine` stops at a proposal and still does. `--rework`
   carries the same rules through: it takes stock, creates an isolated worktree, captures the
   screen, applies the passes one at a time — spacing, corners and surfaces, icons, type, and two
   new ones, colour and charts and details (`ui-rework-passes`) — and captures it again the same
@@ -43,7 +51,7 @@
   comes from `yasirnoori/unslop-dashboard` (MIT); none of its look or CSS is used.
 
 - **`/rig:design --refine` and recipe `design-refine`: a tighter version of screens that already
-  exist.** `design` starts from a description and `design-audit` scores a URL; neither one
+  exist (#674).** `design` starts from a description and `design-audit` scores a URL; neither one
   redesigned what was already there. The recipe takes stock (`design-refine-audit`: raw values
   counted per kind, with the way they were counted), proposes (`design-refine`), and vets
   through the existing `design-vet` pair. It works to four goals, held in the new knowledge
@@ -71,7 +79,7 @@
   rig does. A sample on a made-up screen is in `docs/examples/design-markup/`.
 
 - **The decision inbox: `rig-wb wb decision` and Mission Control's *Decisions waiting on
-  you*.** When one session orchestrates parallel runs, a question a worker needs a person
+  you* (#672).** When one session orchestrates parallel runs, a question a worker needs a person
   for no longer comes back as a line in that session's transcript, where progress reports
   bury it and compaction loses it. The worker records it in `.rig/decisions.jsonl` with
   options and a recommendation, and names the queue items that wait on it. Only a
@@ -84,7 +92,7 @@
   its worker. The resumed run is told every decision already made for it. The first answer
   in the ledger stands; a later one is refused, not applied over it. New schemas
   `rig.decision-request/v1` and `rig.decision-inbox/v1`.
-- **Policy `proceed-on-recommendation` (迷ったら推奨で進める).** A reversible decision that
+- **Policy `proceed-on-recommendation` (迷ったら推奨で進める) (#670).** A reversible decision that
   does not change direction is made on the recommended option, with the chosen option, the
   rejected ones and the reason left in the report or the run's log for a person to overturn
   later. Direction (which problem to solve, design and architecture, API contracts,
@@ -95,7 +103,7 @@
   `docs/frontier-engineering-principles.ja.md`, derived from principles 2, 8 and 10 and
   bounded by 5 and 7.
 - **`rig-wb wb tune`: where people keep stepping in, and which kind of fix that points to
-  (frontier-engineering principle 10).** Reads the same merged pull requests as `wb flow`,
+  (frontier-engineering principle 10) (#669).** Reads the same merged pull requests as `wb flow`,
   charges each intervention to the module it landed in (an unsigned commit to the paths that
   commit changed, a changes-requested review to the paths its inline comments name, the whole
   pull request only when neither is recorded, and says so), and lists modules where it
@@ -107,8 +115,8 @@
   `rig.tune-candidates/v1`.
 
 - **Recipe `issue-supply` and `rig-wb wb issue-candidates`: issue drafts from evidence that
-  already exists.** The frontier-engineering measurement put the longest wait before the work
-  (a median of 23 hours from issue to first commit on PB-SaaS/joy-pla-one). The recipe
+  already exists (#671).** The frontier-engineering measurement put the longest wait before the work
+  (a median of 23 hours from issue to first commit in the repository measured). The recipe
   collects, drafts and verifies; a person decides what to file. `wb issue-candidates` gathers
   the material deterministically — a `wb tune` report, incidents no fix was linked to, and
   TODO/FIXME markers that name no issue — and, with `--repo`, marks candidates an open issue
@@ -122,12 +130,42 @@
 
 ### Changed
 
-- **`wb flow` and `wb tune` fetch pull requests eight at a time.** On PB-SaaS/joy-pla-one
+- **`/rig:talk` asks less often (#670).** When a request can be read two ways and the choice can
+  be undone, it now goes ahead on the reading it recommends and says which one it took. It used
+  to stop and ask. Direction and irreversible steps still stop for an answer.
+- **`wb flow` and `wb tune` fetch pull requests eight at a time (#669).** On a busy repository
   (224 merged PRs in 14 days) `wb flow --repo` went from 262 s to 35 s and `wb tune --repo`
   from 479 s to 64 s, with identical reports. Records keep the listing's order and a shared
   linked issue is read once. A `gh api` call that failed on a dropped connection, a timeout,
   a 5xx, a 429 or GitHub's secondary rate limit is retried after 1, 3 and 9 seconds; a 404 or
   a permission error is not.
+
+### Fixed
+
+- **Processes that start together settle on one signing key (#674).** When several processes
+  created the provenance key at the same moment, one could read "no key", then set aside the
+  good key another had just written as unusable, and the processes ended up signing with
+  different keys. A key is now checked again before it is set aside, and a usable one is used.
+
+### Scope and limitations
+
+- **`--rework` has not been run end to end by an agent, and nothing has been captured in a real
+  browser.** The shipped sample was made by applying the rules one at a time, and its images were
+  drawn with WeasyPrint, which shows no hover, focus or shadow. `design-content --collector`, which
+  reads the page in a browser, was tested on jsdom and a small stand-in only. For `--refine`,
+  re-capturing the changed screen is untried too; drawing marks on an image works. Look at the
+  screen yourself before `rig-wb wb accept`; nothing reaches your tree until then.
+- **The autopilot has not been seen starting the `claude` or `codex` command itself.** Its one run
+  with a real model was on a small practice repository, where Claude subagents answered rig's
+  prompts in place of the CLI: three items landed, and one made to fail its tests did not.
+  Sharing work with another machine (`autopilot work` / `collect`) is untried with a real cloud
+  session. Its commands, `.rig/autopilot.json` and the queue format may change in a minor release.
+- **What it takes for the autopilot to act.** Installing or updating rig starts nothing. A person
+  writes the configuration (`autopilot init`, mode `auto` unless `--mode` says otherwise) and
+  starts it (`autopilot run`, or `work` / `collect` for the shared queue). In mode `auto` it
+  refuses to run toward the default branch without an unexpired `autopilot grant`. A branch under
+  `rig/` gathers work without a grant, because nothing ships from it. Try it first in a separate
+  clone of a repository you can afford to break, with a short grant.
 
 ## [3.7.0] - 2026-12-14
 

@@ -1430,7 +1430,7 @@ pack のバイトを著者に結びつけるものは、もう何もありませ
 - [`docs/evaluation-cases.md`](./docs/evaluation-cases.md) — プロンプト評価ゲートの土台となる評価ケースのcapture/実行/比較/昇格の境界
 - [`docs/deterministic-gate-foundation.md`](./docs/deterministic-gate-foundation.md) — 機械証拠の評価と回数制限付き復旧ポリシーのAPI
 - [`docs/deterministic-runtime.md`](./docs/deterministic-runtime.md) — opt-inのstrict実行、task連動acceptance、再開手順と隔離の限界
-- [`docs/autopilot.ja.md`](./docs/autopilot.ja.md) — autopilot（試作）の設計: 積んだ仕事を選んで並列に走らせ、検査に通ったものを 1 件ずつ取り込む。3 つの mode、自動では入れないもの、止まる条件、クラウドでの実行
+- [`docs/autopilot.ja.md`](./docs/autopilot.ja.md) — autopilot（試験的な機能）の設計: 積んだ仕事を選んで並列に走らせ、検査に通ったものを 1 件ずつ取り込む。3 つの mode、自動では入れないもの、止まる条件、クラウドでの実行
 - [`docs/lifecycle-modes.md`](./docs/lifecycle-modes.md) — waterfall/iterativeの明示選択、計画版に結び付く判断、変更要求と再開
 - [`docs/packs.md`](./docs/packs.md) — packの作り方（`pack.yaml`/`compatibility.yaml`）とinit/validate/doctor/install/testコマンド
 - [`docs/pack-migration.md`](./docs/pack-migration.md) — 同梱packを独自リポジトリへ切り出し、named source 経由で installし直すまでの移行手順（送り手・受け手の両側）
